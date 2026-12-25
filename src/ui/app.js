@@ -9,9 +9,12 @@ import { MODE_INFO, METRIC_INFO } from './explain.js';
 import { renderRack, getPath, FMT, newBand } from './rack.js';
 import { buildParams } from '../preview/preview-params.js';
 import { previewOpts } from '../preview/preview-opts.js';
+import { installStudio } from './studio.js';
+import { releaseState, releaseReport } from './release.js';
+let studio = null;
 const $ = (id) => document.getElementById(id);
-// S.rendered: settings of the last render. Export and its file name use these, never the latest (not yet rendered) plan.
-const S = { genre: GENRES[0].id, openGenre: null, ui: { open: {}, eqSel: 0, mbSel: 0, satSel: 0 }, an: null, man: null, info: null, report: null, qc: null, settings: null, rendered: null, edited: false, bufA: null, bufB: null, ab: 'A', playing: false, busy: false, fileName: 'track', exportUrl: null };
+// Never export a stale render. Correlate fast-changing preset requests with the right response.
+const S = { genre: GENRES[0].id, openGenre: null, ui: { open: {}, eqSel: 0, mbSel: 0, satSel: 0 }, an: null, man: null, info: null, report: null, qc: null, settings: null, rendered: null, edited: false, bufA: null, bufB: null, ab: 'A', playing: false, busy: false, fileName: 'track', exportUrl: null, reportUrl: null, request: 0, planning: false, mixDirty: false, stale: false, pendingData: null };
 const VN = { balanced: 'Balanced', vocalClarity: 'Vocal Clarity', warmAnalog: 'Warm Analog', punchy: 'Punchy', bright: 'Bright', smooth: 'Smooth' };
 const esc = escHtml;
 const f1 = (v, d = 1) => (v == null || !isFinite(v) ? '—' : (+v).toFixed(d));
@@ -38,8 +41,27 @@ document.addEventListener('securitypolicyviolation', (e) => {
   const own = !/^https?:/i.test(e.blockedURI || '') || e.blockedURI.startsWith(location.origin);
   if (own && /^(script-src|worker-src)/.test(e.violatedDirective)) status('Diblokir kebijakan keamanan (CSP): ' + e.violatedDirective + (e.blockedURI ? ' · ' + e.blockedURI : ''), 'err');
 });
-function fail(msg) { busy(false); status(msg, 'err'); $('progTxt').textContent = msg; }
-function busy(b) { S.busy = b; if (!b) { S.mastering = false; if (typeof updateMasterBtn === 'function') updateMasterBtn(); } $('btnMaster').disabled = b || !S.an; $('btnExport').disabled = b || !S.bufB; document.body.classList.toggle('busy', b); }
+function fail(msg) {
+  if (studio) studio.clearBatch();
+  if (S.planning) S.stale = true;
+  S.pendingData = null; S.planning = false; busy(false); progress(0, ''); status(msg, 'err'); $('progTxt').textContent = msg;
+}
+function buttons() {
+  const release = releaseState(S);
+  $('btnMaster').disabled = S.busy || !S.an || S.mixDirty || S.planning;
+  $('btnExport').disabled = S.busy || !release.ok;
+  $('releaseNote').textContent = release.message;
+  $('releaseNote').className = 'small releaseNote ' + release.kind;
+  if (!release.ok && S.exportUrl) revokeExport();
+  if (S.mixDirty) $('editedTxt').textContent = release.message;
+  else if (!S.busy) updateMasterBtn();
+}
+function busy(b) {
+  S.busy = b;
+  if (!b) S.mastering = false;
+  for (const id of ['uploadPanel', 'mixPanel', 'presetPanel', 'refPanel', 'advCard', 'exportPanel']) $(id).inert = b;
+  document.body.classList.toggle('busy', b); buttons();
+}
 let pgT = 0, pgV = 0, pgCap = 0;
 function progress(p, t) { pgV = p; pgCap = Math.min(0.97, p + 0.1); $('progBar').style.width = (p * 100).toFixed(1) + '%'; $('progTxt').textContent = t ? t + ' ' + Math.round(p * 100) + '%' : ''; if (S.busy && S.mastering) $('btnMaster').textContent = 'MASTERING… ' + Math.round(p * 100) + '%'; if (!pgT && p > 0 && p < 1) pgT = setInterval(() => { if (!S.busy || pgV >= pgCap) { if (!S.busy) { clearInterval(pgT); pgT = 0; } return; } pgV += (pgCap - pgV) * 0.08; $('progBar').style.width = (pgV * 100).toFixed(1) + '%'; }, 120); }
 H.error = (m) => fail('Error: ' + m.message);
@@ -58,82 +80,136 @@ LOUDNESS_TARGETS.forEach((t) => $('loud').add(new Option(t.name, t.id)));
 let mode = 'modern';
 MODES.forEach((m) => { const b = document.createElement('button'); b.className = 'mbtn'; b.textContent = m.name; b.title = m.desc; b.setAttribute('aria-pressed', m.id === mode);
   b.onclick = () => { mode = m.id; [...$('modes').children].forEach((x) => x.setAttribute('aria-pressed', x === b)); onPreset(); }; $('modes').appendChild(b); });
-function opts() { const c = clampSetting('targetLufs', +$('custom').value); return { genre: S.genre, mode, voicing: $('voicing').value, loudness: $('loud').value, customLufs: c == null ? -12 : c, ceilingDb: +$('ceil').value, adaptive: $('adaptive').checked }; }
+function opts() { const c = clampSetting('targetLufs', +$('custom').value); return { genre: S.genre, mode, voicing: $('voicing').value, loudness: $('loud').value, customLufs: c == null ? -12 : c, ceilingDb: +$('ceil').value, adaptive: $('adaptive').checked, ...studio.options() }; }
 function expl(id, title, plain, fx) { $(id).innerHTML = '<b>' + escHtml(title) + '</b> ' + escHtml(plain) + '<details><summary>Detail pengaturan</summary><ul>' + fx.map((x) => '<li>' + escHtml(x) + '</li>').join('') + '</ul></details>'; }
 function renderModeExpl() { const m = MODE_INFO[mode], mn = MODES.find((x) => x.id === mode); if (m && mn) expl('modeExpl', mn.name + ':', m.plain, m.fx); }
-function onPreset() { renderModeExpl(); $('customWrap').classList.toggle('hide', $('loud').value !== 'custom'); S.edited = false; updateMasterBtn(); if (S.an) worker.postMessage({ type: 'plan', opts: opts() }); }
+function requestPlan() {
+  if (!S.an) return;
+  S.planning = true; $('advCard').inert = true; buttons();
+  worker.postMessage({ type: 'plan', opts: opts(), request: ++S.request });
+}
+function onPreset() {
+  renderModeExpl(); $('customWrap').classList.toggle('hide', $('loud').value !== 'custom');
+  S.edited = false; updateMasterBtn(); studio.sync(); requestPlan();
+}
 $('cat').onchange = () => { fillGenres(); onPreset(); };
 ['voicing', 'loud', 'ceil', 'adaptive', 'custom'].forEach((id) => { $(id).onchange = onPreset; });
-H.plan = (m) => { if (!S.edited) { S.settings = m.settings; renderChain(); } renderProblems(m.problems); renderActions(m.actions); noteStale(); };
-// the plan may change after a render: export keeps using the rendered settings and the user is told how to apply the new ones
-function noteStale() { if (S.bufB && S.rendered && S.settings && !S.busy && JSON.stringify(S.settings) !== JSON.stringify(S.rendered)) status('Settings changed since the last render: export uses the last render. Press RE-MASTER to apply them.', 'warn'); }
-$('uiMode').onclick = (e) => { const t = e.target.closest('[data-v]'); if (!t) return; [...$('uiMode').children].forEach((b) => { b.classList.toggle('on', b === t); b.setAttribute('aria-pressed', b === t); }); $('advCard').classList.toggle('hide', t.dataset.v !== 'advanced'); $('pvRow').classList.toggle('hide', t.dataset.v !== 'advanced'); };
+H.plan = (m) => {
+  if (m.request !== S.request) return;
+  S.planning = false; $('advCard').inert = S.busy;
+  if (!S.edited) { S.settings = m.settings; renderChain(); }
+  renderProblems(m.problems); renderActions(m.actions); noteStale();
+  const cfg = S.settings;
+  $('planNote').textContent = `Rencana: ${cfg.loud.targetLufs} LUFS · ceiling ${cfg.lim.ceilingDb} dBTP · batas reduksi ${cfg.loud.maxLimitLu} LU` +
+    (cfg.meta.protect ? ' · Jaga mix jadi aktif, menggantikan setelan dasar gaya di atas.' : '');
+};
+function noteStale() {
+  S.stale = !!(S.bufB && S.rendered && S.settings && JSON.stringify(S.settings) !== JSON.stringify(S.rendered));
+  buttons(); studio.sync();
+  if (S.stale && !S.busy) status('B masih render lama. Tekan RE-MASTER untuk menerapkan setelan baru.', 'warn');
+}
+$('uiMode').onclick = (e) => { const t = e.target.closest('[data-v]'); if (!t) return; [...$('uiMode').children].forEach((b) => { b.classList.toggle('on', b === t); b.setAttribute('aria-pressed', b === t); }); $('advCard').classList.toggle('hide', t.dataset.v !== 'advanced'); $('pvRow').classList.toggle('hide', t.dataset.v !== 'advanced' || location.protocol === 'file:'); if (t.dataset.v !== 'advanced' && (PV.live || PV.once)) pvOff(); };
 // ---------- file loading ----------
 $('file').onchange = (e) => { if (e.target.files[0]) loadFile(e.target.files[0]); e.target.value = ''; };
 const drop = $('drop');
 ['dragover', 'dragenter'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('hot'); }));
 ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove('hot'); }));
-drop.addEventListener('drop', (e) => { const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
+drop.addEventListener('drop', (e) => {
+  const files = e.dataTransfer.files;
+  if (files.length > 1 || (files[0] && /\.zip$/i.test(files[0].name))) studio.choose('stem', files);
+  else if (files.length === 1) loadFile(files[0]);
+});
+async function postFile(f, type, extra = {}) {
+  if (f.size > 512 * 1024 * 1024) throw new Error('Ukuran per file maksimal 512 MiB.');
+  const buf = await f.arrayBuffer(), u8 = new Uint8Array(buf), kind = detectFormat(u8);
+  if (type === 'decode') S.pendingData = { tags: parseTags(u8), fileMod: f.lastModified || 0, fileType: f.type || '' };
+  if (kind === 'wav' || kind === 'aiff' || kind === 'flac') {
+    worker.postMessage({ type, ...extra, buffer: buf, name: f.name }, [buf]); return;
+  }
+  if (type === 'stem') throw new Error('Impor stem hanya menerima WAV, FLAC dan AIFF.');
+  const mi = kind === 'mp3' ? mp3Info(u8) : null, OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const ctx = new OAC(2, 1, mi ? mi.sampleRate : 48000), ab = await ctx.decodeAudioData(buf);
+  if (ab.numberOfChannels > 2) throw new Error('Gunakan sumber mono atau stereo.');
+  const chans = []; for (let c = 0; c < ab.numberOfChannels; c++) chans.push(new Float32Array(ab.getChannelData(c)));
+  worker.postMessage({ type: type === 'decode' ? 'pcm' : type, ...extra, chans, fs: ab.sampleRate, name: f.name,
+    info: { name: f.name, size: f.size, codec: kind === 'mp3' ? 'MP3 (browser)' : 'Browser-decoded', bitDepth: kind === 'mp3' ? 'lossy' : 'float' } }, chans.map((c) => c.buffer));
+}
 async function loadFile(f) {
+  if (S.busy) return;
+  if (S.mixDirty && !window.confirm('Ganti sesi? Perubahan mixer yang belum diterapkan akan hilang.')) return;
   try {
-    stopPlay(); busy(true); const dot = f.name.lastIndexOf('.'); S.fileName = dot > 0 ? f.name.slice(0, dot) : f.name;
-    status('Decoding ' + f.name + ' …'); progress(0.05, 'Decoding…');
-    const buf = await f.arrayBuffer(), u8 = new Uint8Array(buf), kind = detectFormat(u8); S.tags = parseTags(u8); S.fileType = f.type || ''; S.fileMod = f.lastModified || 0;
-    if (kind === 'wav' || kind === 'aiff' || kind === 'flac') { worker.postMessage({ type: 'decode', buffer: buf, name: f.name }, [buf]); return; }
-    const mi = kind === 'mp3' ? mp3Info(u8) : null, OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-    const ctx = new OAC(2, 1, mi ? mi.sampleRate : 48000), ab = await ctx.decodeAudioData(buf.slice(0));
-    const chans = []; for (let c = 0; c < Math.min(2, ab.numberOfChannels); c++) chans.push(new Float32Array(ab.getChannelData(c)));
-    worker.postMessage({ type: 'pcm', chans, fs: ab.sampleRate, info: { name: f.name, size: f.size, codec: kind === 'mp3' ? 'MP3 (decoded at native rate)' : 'Browser-decoded', bitDepth: kind === 'mp3' ? 'lossy' : 'float' } }, chans.map((c) => c.buffer));
+    stopPlay(); studio.stopHear(); busy(true); status('Decoding ' + f.name + ' …'); progress(0.05, 'Decoding…');
+    await postFile(f, 'decode');
   } catch (err) { fail('Could not decode file: ' + err.message); }
 }
 function makeBuffer(pcm, fs) { const b = new AudioBuffer({ length: pcm[0].length, numberOfChannels: pcm.length, sampleRate: fs }); pcm.forEach((c, i) => b.copyToChannel(c, i)); return b; }
 H.loaded = (m) => {
   const i = m.info; S.an = m.analysis; S.info = i; S.man = null; S.report = null; S.qc = null; S.bufB = null; S.rendered = null; S.edited = false; revokeExport();
-  S.bufA = makeBuffer(m.pcm, i.fs); off = 0; PV.once = false; setAB('A');
+  stopPlay(); studio.stopHear();
+  S.settings = null; S.stale = false; S.planning = false; S.request++;
+  const dot = i.name.lastIndexOf('.'); S.fileName = dot > 0 ? i.name.slice(0, dot) : i.name;
+  Object.assign(S, S.pendingData || { tags: [], fileType: '', fileMod: 0 }); S.pendingData = null;
+  S.bufA = makeBuffer(m.pcm, i.fs); off = 0; PV.once = false; PV.live = false; setAB('A');
+  $('currentFile').textContent = `${i.name} · ${fmtTime(i.duration)} · ${i.fs} Hz · ${f1(S.an.loudness.integrated)} LUFS` + (i.note ? ' · ' + i.note : '');
+  $('srcSpecs').classList.remove('hide'); studio.loaded(m.mixer);
   { const an = S.an, L = an.loudness || {}, f1 = (v, u) => (isFinite(v) ? v.toFixed(1) + u : '-'), kb = (i.size || 0) / 1024, rows = [['Nama file', i.name], ['Ukuran', kb >= 1024 ? (kb / 1024).toFixed(2) + ' MB' : kb.toFixed(0) + ' KB'], ['Format', i.codec], ['Bit depth', typeof i.bitDepth === 'number' ? i.bitDepth + '-bit' : i.bitDepth], ['Sample rate', i.fs + ' Hz'], ['Channel', i.channels === 1 ? 'mono' : 'stereo'], ['Durasi', fmtTime(i.duration)], ['Jumlah sampel', (i.frames || 0).toLocaleString('en-US')], ['Bitrate rata-rata', i.size && i.duration ? Math.round(i.size * 8 / i.duration / 1000) + ' kbps' : '-'], ['Loudness (LUFS)', f1(L.integrated, ' LUFS')], ['Loudness range', f1(L.lra, ' LU')], ['True peak', f1(an.truePeak && an.truePeak.dbtp, ' dBTP')], ['Sample peak', f1(an.samplePeakDb, ' dBFS')], ['RMS', f1(an.rmsDb, ' dBFS')], ['Crest factor', f1(an.crestDb, ' dB')], ['PLR', f1(an.plr, ' dB')], ['Clipping', (an.clipRuns || 0) + ' run']];
     if (an.stereo) rows.push(['Korelasi stereo', an.stereo.correlation.toFixed(2)], ['Lebar stereo', an.stereo.widthPct.toFixed(0) + '%']);
     if (S.fileMod) rows.push(['Terakhir diubah', new Date(S.fileMod).toLocaleString('id-ID')]);
     (S.tags || []).forEach((t) => rows.push(['Tag · ' + t[0], t[1]])); if (i.note) rows.push(['Catatan', i.note]);
     $('fileInfo').innerHTML = '<div class=meta>' + rows.map((r) => '<div class=mr><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>').join('') + '</div>'; }
   $('btnPlay').disabled = false; $('btnStop').disabled = false; $('abB').disabled = true; busy(false); updateMasterBtn();
-  status('Analysed in ' + (i.ms / 1000).toFixed(1) + ' s - choose a genre preset, then press MASTER', 'ok'); progress(0, '');
+  status('Analisis selesai dalam ' + (i.ms / 1000).toFixed(1) + ' dtk · pilih preset lalu tekan MASTER', 'ok'); progress(0, '');
   $('qc').textContent = 'Master a track to run QC.'; renderCompare(); drawWave(); drawSpec(); updateDelta(); kick();
-  worker.postMessage({ type: 'plan', opts: opts() });
+  requestPlan();
 };
 // ---------- master & export ----------
 const STAGES = ['pre', 'eq', 'dyneq', 'comp', 'mb', 'sat', 'stereo', 'tone', 'loud', 'analysis'];
-$('btnMaster').onclick = () => { if (!S.an || S.busy) return; S.mastering = true; busy(true); progress(0.03, 'Starting…'); $('editedTxt').textContent = ''; const msg = { type: 'master', opts: opts() }; if (S.edited) msg.settings = S.settings; worker.postMessage(msg); };
-H.progress = (m) => { const i = STAGES.indexOf(m.id); progress(i < 0 ? 0.05 : (i + 1) / (STAGES.length + 1), m.label + '…'); status(m.label + '…'); };
+$('btnMaster').onclick = () => { if (!S.an || S.busy || S.mixDirty || S.planning) return; studio.stopHear(); revokeExport(); S.mastering = true; busy(true); progress(0.03, 'Starting…'); $('editedTxt').textContent = ''; const msg = { type: 'master', opts: opts() }; if (S.edited) msg.settings = S.settings; worker.postMessage(msg); };
+H.progress = (m) => { if (m.id === 'layers' || m.id === 'zip') { progress(m.ratio, m.label); status(m.label + ' · ' + Math.round(m.ratio * 100) + '%'); return; } const i = STAGES.indexOf(m.id); progress(i < 0 ? 0.05 : (i + 1) / (STAGES.length + 1), m.label + '…'); status(m.label + '…'); };
 function updateMasterBtn() { if (!S.edited) $('editedTxt').textContent = ''; $('btnMaster').textContent = S.edited ? 'RE-MASTER (edited chain)' : (S.bufB ? 'RE-MASTER' : 'MASTER'); }
 H.mastered = (m) => {
   S.man = m.analysis; S.report = m.report; S.qc = m.qc; S.settings = m.settings; S.rendered = JSON.parse(JSON.stringify(m.settings)); S.edited = m.edited; S.bufB = makeBuffer(m.pcm, m.analysis.fs);
+  S.stale = false; if (PV.live || PV.once) pvOff(); studio.sync();
   busy(false); $('abB').disabled = false; progress(1, 'Rendered in ' + (m.ms / 1000).toFixed(1) + ' s');
   const L = m.report.loudness || {};
   status('Mastered: ' + f1(m.analysis.loudness.integrated) + ' LUFS · ' + f1(m.analysis.truePeak.dbtp, 2) + ' dBTP' + (L.capped ? ' · loudness capped to protect dynamics' : '') + ' - compare A/B, then export', 'ok');
   renderActions(m.actions); renderProblems(m.problems); renderQC(); renderCompare(); renderChain(); drawWave(); drawSpec(); updateMasterBtn(); setAB('B');
   if (S.playing) startPlay(pos()); kick();
 };
-$('btnExport').onclick = () => { if (!S.bufB || !S.rendered || S.busy) return; const fb = $('fmt').value.split(':'); busy(true); progress(0.5, 'Encoding and verifying…');
+$('btnExport').onclick = () => { if (!releaseState(S).ok || S.busy) return; const fb = $('fmt').value.split(':'); busy(true); progress(0.5, 'Encoding and verifying…');
   worker.postMessage({ type: 'export', opts: { format: fb[0], bits: +fb[1], sampleRate: +$('sr').value, dither: $('dither').value, ceilingDb: S.rendered.lim.ceilingDb } }); };
 // export blobs can be tens of MB: release the previous one (new export, new file, page hide)
-function revokeExport() { if (S.exportUrl) { URL.revokeObjectURL(S.exportUrl); S.exportUrl = null; } $('exportOut').textContent = ''; }
-window.addEventListener('pagehide', () => { if (S.exportUrl) URL.revokeObjectURL(S.exportUrl); });
+function revokeExport() {
+  if (S.exportUrl) { URL.revokeObjectURL(S.exportUrl); S.exportUrl = null; }
+  if (S.reportUrl) { URL.revokeObjectURL(S.reportUrl); S.reportUrl = null; }
+  $('exportOut').textContent = '';
+}
+window.addEventListener('pagehide', revokeExport);
+for (const id of ['fmt', 'sr', 'dither']) $(id).addEventListener('change', revokeExport);
 H.exported = (m) => {
-  busy(false); progress(1, 'Export ready (' + (m.ms / 1000).toFixed(1) + ' s)'); const ext = m.opts.format === 'flac' ? 'flac' : 'wav';
-  const name = exportFileName(S.fileName, (S.rendered && S.rendered.meta) || {}, m.opts.bits, m.fs, ext);
-  revokeExport(); const url = (S.exportUrl = URL.createObjectURL(new Blob([m.bytes], { type: ext === 'flac' ? 'audio/flac' : 'audio/wav' })));
-  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-  // built with DOM APIs: the name comes from the user's file and must never be parsed as HTML
-  const out = $('exportOut'), link = document.createElement('a'); link.className = 'dl'; link.href = url; link.download = name; link.textContent = '⬇ ' + name; out.appendChild(link);
-  out.appendChild(document.createElement('br')); out.appendChild(document.createTextNode((m.bytes.byteLength / 1048576).toFixed(1) + ' MB · dither: ' + m.dither));
+  busy(false); revokeExport();
+  const out = $('exportOut');
+  if (m.ok && releaseState(S).ok) {
+    const ext = m.opts.format === 'flac' ? 'flac' : 'wav';
+    const name = exportFileName(S.fileName, S.rendered.meta, m.opts.bits, m.fs, ext);
+    const url = (S.exportUrl = URL.createObjectURL(new Blob([m.bytes], { type: ext === 'flac' ? 'audio/flac' : 'audio/wav' })));
+    const link = document.createElement('a'); link.className = 'dl'; link.href = url; link.download = name; link.textContent = '⬇ ' + name; out.appendChild(link);
+    const report = document.createElement('a'); report.className = 'dl'; report.textContent = '⬇ Laporan QC dan setelan master (JSON)';
+    S.reportUrl = URL.createObjectURL(new Blob([JSON.stringify(releaseReport(S, m), null, 2)], { type: 'application/json' }));
+    report.href = S.reportUrl; report.download = name + '.qc.json'; out.appendChild(report);
+    out.appendChild(document.createTextNode((m.bytes.byteLength / 1048576).toFixed(1) + ' MB · dither: ' + m.dither));
+    link.click(); progress(1, 'Export ready (' + (m.ms / 1000).toFixed(1) + ' s)'); status('Ekspor terverifikasi. Jika unduhan belum mulai, ketuk nama file.', 'ok');
+  } else {
+    progress(0, ''); status('Verifikasi gagal. File tidak diunduh. Cek rincian di Export.', 'err');
+  }
   for (const c of m.checks) { const d = document.createElement('div'); d.className = c.ok ? 'pass' : 'fail'; d.textContent = (c.ok ? '✔ ' : '✖ ') + c.title + ': ' + c.value; out.appendChild(d); }
-  status(m.ok ? 'Export verified - file downloaded' : 'Export verification reported issues', m.ok ? 'ok' : 'err');
 };
 // ---------- A/B player ----------
-let ac = null, gA, gB, ana, anL, anR, srcA = null, srcB = null, t0 = 0, off = 0, specBuf = null;
+let ac = null, gA, gB, monitor, ana, anL, anR, srcA = null, srcB = null, t0 = 0, off = 0, specBuf = null;
 function ensureAC() {
   if (ac) return; ac = new (window.AudioContext || window.webkitAudioContext)(); gA = ac.createGain(); gB = ac.createGain(); const mix = ac.createGain(); gA.connect(mix); gB.connect(mix);
-  ana = ac.createAnalyser(); ana.fftSize = 8192; ana.smoothingTimeConstant = 0.78; mix.connect(ana); ana.connect(ac.destination);
+  ana = ac.createAnalyser(); ana.fftSize = 8192; ana.smoothingTimeConstant = 0.78; mix.connect(ana); monitor = ac.createGain(); monitor.channelCountMode = 'explicit'; monitor.channelCount = $('monitorMono').checked ? 1 : 2;
+  ana.connect(monitor); monitor.connect(ac.destination);
   const sp = ac.createChannelSplitter(2); mix.connect(sp); anL = ac.createAnalyser(); anR = ac.createAnalyser(); anL.fftSize = 2048; anR.fftSize = 2048; sp.connect(anL, 0); sp.connect(anR, 1);
 }
 function setPlayIcon(on) { pvUi(); $('playIco').setAttribute('d', on ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4l13 8-13 8z'); $('btnPlay').setAttribute('aria-label', on ? 'Pause' : 'Play'); }
@@ -141,7 +217,7 @@ const dur = () => (S.bufA ? S.bufA.duration : 0);
 function pos() { if (!S.playing || !ac) return off; let p = ac.currentTime - t0; if ($('loop').checked && dur() > 0) p = p % dur(); return Math.max(0, Math.min(p, dur())); }
 function stopSources() { for (const s of [srcA, srcB]) if (s) { s.onended = null; try { s.stop(); } catch (e) {} s.disconnect(); } srcA = null; srcB = null; }
 function startPlay(at) {
-  if (!S.bufA) return; ensureAC(); if (ac.state === 'suspended') ac.resume(); stopSources();
+  if (!S.bufA) return; studio.stopHear(); ensureAC(); if (ac.state === 'suspended') ac.resume(); stopSources();
   const o = Math.min(at == null ? off : at, Math.max(0, dur() - 0.01)), when = ac.currentTime + 0.03, lp = $('loop').checked;
   srcA = ac.createBufferSource(); srcA.buffer = S.bufA; srcA.loop = lp; srcA.connect(gA); pvAttach();
   if (S.bufB) { srcB = ac.createBufferSource(); srcB.buffer = S.bufB; srcB.loop = lp; srcB.connect(gB); }
@@ -153,7 +229,7 @@ function stopPlay() { if (S.playing) off = pos(); S.playing = false; stopSources
 // ---------- live preview (jalur cepat: AudioWorklet, perkiraan; MASTER tetap hasil akurat) ----------
 // PV.live = saklar menetap (tersimpan). PV.once = tombol PREVIEW (sekali pakai: sampai ditekan lagi atau lagu diganti).
 const PV = { node: null, loading: null, live: false, once: false, cpu: 0, hot: 0, glitch: 0, err: '', est: [], first: true };
-try { PV.live = localStorage.getItem('lintang-preview-live') === '1'; } catch (e) {}
+// Start each session with A dry. Preview requires explicit activation in Advanced mode.
 const pvWant = () => !!(S.bufA && S.settings && S.ab === 'A' && (PV.live || PV.once));
 function pvSave() { try { localStorage.setItem('lintang-preview-live', PV.live ? '1' : '0'); } catch (e) {} }
 function pvEnsure() {
@@ -204,11 +280,12 @@ function updateDelta() {
 }
 $('btnPlay').onclick = () => (S.playing ? stopPlay() : startPlay());
 $('btnStop').onclick = () => { stopPlay(); off = 0; kick(); };
-$('abA').onclick = () => setAB('A');
+$('abA').onclick = () => { if (PV.live || PV.once) pvOff(); setAB('A'); };
 $('abB').onclick = () => { if (S.bufB) setAB('B'); };
+$('monitorMono').onchange = () => { if (monitor) monitor.channelCount = $('monitorMono').checked ? 1 : 2; };
 $('lmatch').onchange = () => { applyAB(); updateDelta(); kick(); };
 $('loop').onchange = () => { if (S.playing) startPlay(pos()); };
-document.addEventListener('keydown', (e) => { const tg = e.target.tagName; if (tg === 'INPUT' || tg === 'SELECT' || tg === 'TEXTAREA') return; if (e.code === 'Space' && S.bufA) { e.preventDefault(); $('btnPlay').onclick(); } if (e.key === 'a' || e.key === 'A') setAB('A'); if ((e.key === 'b' || e.key === 'B') && S.bufB) setAB('B'); });
+document.addEventListener('keydown', (e) => { const tg = e.target.tagName; if (S.busy || sheetEl || e.altKey || e.ctrlKey || e.metaKey || tg === 'INPUT' || tg === 'SELECT' || tg === 'TEXTAREA' || (e.code === 'Space' && ['BUTTON','SUMMARY','A'].includes(tg))) return; if (e.code === 'Space' && S.bufA) { e.preventDefault(); $('btnPlay').onclick(); } if (e.key === 'a' || e.key === 'A') $('abA').onclick(); if ((e.key === 'b' || e.key === 'B') && S.bufB) setAB('B'); });
 $('wave').addEventListener('click', (e) => { if (!S.bufA) return; const r = e.target.getBoundingClientRect(), p = Math.max(0, Math.min(1, (e.clientX - r.left - WPAD) / Math.max(1, r.width - 2 * WPAD))) * dur(); if (S.playing) startPlay(p); else { off = p; kick(); } });
 // ---------- meters ----------
 const METERS = [['m', 'Momentary', 'LUFS', -40, 0], ['s', 'Short-term', 'LUFS', -40, 0], ['i', 'Integrated', 'LUFS', -40, 0], ['tp', 'True peak', 'dBTP', -30, 3], ['lra', 'Loudness range', 'LU', 0, 20], ['plr', 'Peak-to-loudness', 'dB', 0, 24], ['corr', 'Phase correlation', '', -1, 1], ['gr', 'Limiter GR', 'dB', 0, 12]];
@@ -309,7 +386,7 @@ function renderCompare() {
   $('cmpA').innerHTML = pick([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 22, 23]); $('cmpB').innerHTML = pick([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
 }
 const txt = (a) => (typeof a === 'string' ? a : Object.values(a || {}).filter((v) => typeof v === 'string' || typeof v === 'number').join(' · '));
-const NOTE_TAG = { high: 'fail', fail: 'fail', warn: 'warn', medium: 'warn', warning: 'warn' };
+const NOTE_TAG = { critical: 'fail', high: 'fail', fail: 'fail', warn: 'warn', medium: 'warn', warning: 'warn' };
 const dxRow = (i, title, body, kind) => '<div class="dr' + (kind === 'warn' || kind === 'fail' ? ' ' + kind : '') + '"><b><i>' + String(i + 1).padStart(2, '0') + '</i>' + esc(title) + '</b>' + body + '</div>';
 function renderProblems(P) { $('tDet').textContent = 'Detected' + (P && P.length ? ' · ' + P.length : ''); $('problems').innerHTML = P && P.length ? P.map((p, i) => dxRow(i, p.title, esc(p.detail) + '<em>→ ' + esc(p.fix) + '</em>', NOTE_TAG[p.severity] || 'info')).join('') : '<span class=small>No significant issues detected.</span>'; }
 function renderActions(A) { $('tAda').textContent = 'Adaptive' + (A && A.length ? ' · ' + A.length : ''); $('actions').innerHTML = A && A.length ? A.map((a, i) => (a && a.stage ? dxRow(i, a.stage, esc(a.text), 'info') : dxRow(i, 'Adjustment', esc(txt(a)), 'info'))).join('') : '<span class=small>No adaptive changes - preset applied as designed.</span>'; }
@@ -324,7 +401,7 @@ function renderChain() {
   $('chain').innerHTML = renderRack(s, { ui: S.ui, an: S.an, man: S.man, report: S.report, fs: S.info ? S.info.fs : 44100 });
 }
 function setPath(o, p, v) { const ks = p.split('.'); let x = o; for (let i = 0; i < ks.length - 1; i++) x = x[ks[i]]; x[ks[ks.length - 1]] = v; }
-function markEdited() { S.edited = true; updateMasterBtn(); $('editedTxt').textContent = 'Chain edited - press RE-MASTER to render with your settings'; }
+function markEdited() { S.edited = true; noteStale(); $('planNote').textContent = 'Setelan manual aktif. Periksa rak Advanced.'; renderActions([{stage:'Manual', text:'Setelan rak diedit. Render ulang untuk mendengarkan hasil akurat.'}]); updateMasterBtn(); $('editedTxt').textContent = 'Chain edited - press RE-MASTER to render with your settings'; }
 const lastKey = (p) => p.split('.').pop();
 // nilai tervalidasi: batas atribut min/max milik kontrol, lalu batas aman mesin (clampSetting); null = abaikan
 function fit(el, raw) { let v = raw; const mn = el.dataset.min, mx = el.dataset.max; if (mn != null && isFinite(+mn)) v = Math.max(+mn, v); if (mx != null && isFinite(+mx)) v = Math.min(+mx, v); return clampSetting(lastKey(el.dataset.p), v, S.info && S.info.fs); }
@@ -342,9 +419,9 @@ $('chain').addEventListener('click', (e) => {
   if (d.del != null) { S.settings.eq.bands.splice(+d.del, 1); S.ui.eqSel = Math.max(0, Math.min(S.ui.eqSel, S.settings.eq.bands.length - 1)); markEdited(); renderChain(); }
 });
 // fader: angka ikut bergerak saat digeser, kurva/LCD diperbarui setelah dilepas
-$('chain').addEventListener('input', (e) => { const el = e.target; if (el.type !== 'range' || !el.dataset.p || !S.settings) return; const v = fit(el, parseFloat(el.value)); if (v == null) return; setPath(S.settings, el.dataset.p, v); pvKick(); const rd = $('chain').querySelector('[data-rd="' + el.dataset.p + '"]'); if (rd) rd.textContent = (FMT[el.dataset.k] || FMT.plain)(v); });
+$('chain').addEventListener('input', (e) => { const el = e.target; if (el.type !== 'range' || !el.dataset.p || !S.settings) return; const v = fit(el, parseFloat(el.value)); if (v == null) return; setPath(S.settings, el.dataset.p, v); markEdited(); pvKick(); const rd = $('chain').querySelector('[data-rd="' + el.dataset.p + '"]'); if (rd) rd.textContent = (FMT[el.dataset.k] || FMT.plain)(v); });
 $('chain').addEventListener('change', (e) => { const el = e.target; if (el.type !== 'range' || !el.dataset.p || !S.settings) return; const v = fit(el, parseFloat(el.value)); if (v == null) return; applyValue(el.dataset.p, v); renderChain(); refocus('[data-p="' + el.dataset.p + '"]'); });
-$('btnReset').onclick = () => { S.edited = false; $('editedTxt').textContent = ''; updateMasterBtn(); if (S.an) worker.postMessage({ type: 'plan', opts: opts() }); };
+$('btnReset').onclick = onPreset;
 // ---------- pilihan (pop-up bertema, pengganti daftar bawaan peramban; <select> asli tetap jadi sumber nilai) ----------
 const CHEV = '<svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=3 stroke-linecap=round stroke-linejoin=round aria-hidden=true><path d="M6 9l6 6 6-6"/></svg>';
 let sheetEl = null, sheetFrom = null, sheetSel = null, sheetStart = 0;
@@ -377,16 +454,18 @@ function enhanceSelects() {
 try { const th = localStorage.getItem('lintang-theme'); if (th === 'dark' || th === 'light') root.setAttribute('data-theme', th); } catch (e) {}
 setTheme(root.getAttribute('data-theme') || 'light', false);
 // ---------- tata letak: TAB (5 bagian + bar bawah) atau SCROLL (semua di satu halaman, seperti semula) ----------
-const TAB_OF = { 'Upload audio': 'upload', 'Genre preset': 'preset', 'Processing chain': 'master', 'Master': 'master', 'Player': 'master', 'Meters': 'analisis', 'Spectrum analyzer': 'analisis', 'Analysis and comparison': 'analisis', 'Detected issues': 'analisis', 'Diagnosis': 'analisis', 'Quality control': 'analisis', 'Export': 'export' };
+const TAB_OF = { 'Studio mixer': 'upload', 'Reference EQ': 'preset', 'Reference comparison': 'analisis', 'Upload audio': 'upload', 'Genre preset': 'preset', 'Processing chain': 'master', 'Master': 'master', 'Player': 'master', 'Meters': 'analisis', 'Spectrum analyzer': 'analisis', 'Analysis and comparison': 'analisis', 'Detected issues': 'analisis', 'Diagnosis': 'analisis', 'Quality control': 'analisis', 'Export': 'export' };
 document.querySelectorAll('main.page section[aria-label]').forEach((el) => { const t = TAB_OF[el.getAttribute('aria-label')]; if (t) el.dataset.tab = t; });
 let curTab = 'upload';
-function setTab(t) { curTab = t; const on = document.body.classList.contains('laytab'); document.querySelectorAll('main.page [data-tab]').forEach((el) => el.classList.toggle('th', on && el.dataset.tab !== t)); [...$('tabbar').children].forEach((b) => { const a = b.dataset.t === t; b.classList.toggle('on', a); b.setAttribute('aria-pressed', a); }); window.scrollTo(0, 0); requestAnimationFrame(() => { drawWave(); drawSpec(); kick(); }); }
+function setTab(t) { if (studio && t !== 'upload') studio.stopHear(); curTab = t; const on = document.body.classList.contains('laytab'); document.querySelectorAll('main.page [data-tab]').forEach((el) => el.classList.toggle('th', on && el.dataset.tab !== t)); [...$('tabbar').children].forEach((b) => { const a = b.dataset.t === t; b.classList.toggle('on', a); b.setAttribute('aria-pressed', a); }); window.scrollTo(0, 0); requestAnimationFrame(() => { drawWave(); drawSpec(); kick(); }); }
 function setLayout(m, save) { document.body.classList.toggle('laytab', m === 'tab'); $('layTxt').textContent = 'LAYAR: ' + (m === 'tab' ? 'TAB' : 'SCROLL'); $('layBtn').setAttribute('aria-pressed', m === 'tab'); if (save) { try { localStorage.setItem('lintang-layout', m); } catch (e) {} } setTab(curTab); }
 $('tabbar').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) setTab(b.dataset.t); });
 $('layBtn').onclick = () => setLayout(document.body.classList.contains('laytab') ? 'scroll' : 'tab', true);
 let lay = 'tab'; try { lay = localStorage.getItem('lintang-layout') || 'tab'; } catch (e) {}
 setLayout(lay === 'scroll' ? 'scroll' : 'tab', false);
-enhanceSelects(); fillGenres(); renderExpl(); renderChain(); drawWave(); drawSpec(); kick();
+studio = installStudio({ S, H, worker, onPreset, busy, status, progress, buttons, fail, postFile, stopPlay, context: () => { ensureAC(); return ac; },
+  makeBuffer, setTab, fmtTime, genreName: () => genreOf(S.genre).name });
+enhanceSelects(); fillGenres(); renderModeExpl(); renderChain(); drawWave(); drawSpec(); kick(); studio.sync(); buttons();
 function bindSwipe(box, tabs) {
   const el = $(box), bs = [...$(tabs).children];
   const sync = () => { const i = Math.round(el.scrollLeft / Math.max(1, el.clientWidth)); bs.forEach((b, k) => { b.classList.toggle('on', k === i); b.setAttribute('aria-selected', k === i ? 'true' : 'false'); }); };
@@ -413,5 +492,3 @@ function openMetric(name) {
   el.addEventListener('contextmenu', (e) => { if (e.target.closest('.r[data-m]')) e.preventDefault(); });
   el.addEventListener('keydown', (e) => { const r = e.target.closest && e.target.closest('.r[data-m]'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openMetric(r.dataset.m); } });
 })();
-
-enhanceSelects(); fillGenres(); renderChain(); drawWave(); drawSpec(); kick();

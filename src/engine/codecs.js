@@ -13,30 +13,48 @@ export function id3Size(u8) { if (u8[0] === 0x49 && u8[1] === 0x44 && u8[2] === 
 function findFlacAfterId3(u8) { const o = id3Size(u8); return (u8[o] === 0x66 && u8[o + 1] === 0x4C && u8[o + 2] === 0x61 && u8[o + 3] === 0x43) ? o : -1; }
 // header sanity limits: a malformed header must fail fast with a clear message (a 0-channel WAV used to loop forever)
 const MAX_CH = 32, MIN_SR = 1000, MAX_SR = 768000;
-export function decodeWav(u8) {
-  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+// An export can only verify the samples it received. Never repair a shorter file by
+// substituting the available byte count for the length declared by the recorder.
+function containerEnd(dv, little, kind) {
+  if (dv.byteLength < 12) throw new Error(kind + ': header tidak lengkap.');
+  const end = 8 + dv.getUint32(4, little);
+  if (end < 12 || end > dv.byteLength) throw new Error(kind + ': ukuran berkas tidak lengkap. Ekspor ulang dari sumber utuh.');
+  return end;
+}
+function checkSize(ch, frames, limits) {
+  if (ch > (limits.maxChannels ?? MAX_CH)) throw new Error('File multikanal. Buat downmix mono atau stereo dahulu.');
+  if (frames * ch * 4 > (limits.maxPcmBytes ?? Infinity)) throw new Error('PCM melebihi batas memori sesi. Kurangi durasi atau jumlah stem.');
+}
+export function decodeWav(u8, limits = {}) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), end = containerEnd(dv, true, 'WAV');
+  if (str4(dv, 0) !== 'RIFF' || str4(dv, 8) !== 'WAVE') throw new Error('Invalid WAV header');
   let p = 12, fmt = null, dataOff = -1, dataLen = 0;
-  while (p + 8 <= u8.length) {
-    const id = str4(dv, p); const sz = dv.getUint32(p + 4, true);
+  while (p + 8 <= end) {
+    const id = str4(dv, p), sz = dv.getUint32(p + 4, true);
+    if (sz > end - p - 8) throw new Error('WAV: bagian berkas terpotong. Gunakan file lengkap.');
     if (id === 'fmt ') {
-      if (sz < 16 || p + 24 > u8.length) throw new Error('Invalid WAV: fmt chunk too short');
-      let tag = dv.getUint16(p + 8, true); const ch = dv.getUint16(p + 10, true), sr = dv.getUint32(p + 12, true), bits = dv.getUint16(p + 22, true);
-      if (tag === 0xFFFE && sz >= 40 && p + 34 <= u8.length) tag = dv.getUint16(p + 32, true);
-      fmt = { tag, ch, sr, bits }; if (dataOff >= 0) break;
+      if (fmt || sz < 16) throw new Error('Invalid WAV: ambiguous or short fmt');
+      let tag = dv.getUint16(p + 8, true);
+      if (tag === 0xFFFE) {
+        if (sz < 40 || dv.getUint16(p + 24, true) < 22) throw new Error('Invalid WAV: incomplete extensible format');
+        tag = dv.getUint32(p + 32, true);
+      }
+      fmt = { tag, ch: dv.getUint16(p + 10, true), sr: dv.getUint32(p + 12, true), align: dv.getUint16(p + 20, true), bits: dv.getUint16(p + 22, true) };
     } else if (id === 'data') {
-      dataOff = p + 8; dataLen = (sz === 0 || sz === 0xFFFFFFFF || dataOff + sz > u8.length) ? u8.length - dataOff : sz;
-      if (fmt || sz === 0 || sz === 0xFFFFFFFF || dataOff + sz > u8.length) break; // otherwise keep scanning: fmt may follow data
+      if (dataOff >= 0 || !sz) throw new Error('WAV: perlu satu blok audio dengan panjang pasti.');
+      dataOff = p + 8; dataLen = sz;
     }
-    if (sz === 0xFFFFFFFF) break;
     p += 8 + sz + (sz & 1);
   }
-  if (!fmt || dataOff < 0) throw new Error('Invalid WAV: missing fmt or data chunk');
-  const { tag, ch, sr, bits } = fmt;
+  if (!fmt || dataOff < 0 || p < end) throw new Error('Invalid WAV: missing or incomplete chunk');
+  const { tag, ch, sr, bits, align } = fmt;
   if (![1, 3].includes(tag)) throw new Error('Unsupported WAV encoding (format tag ' + tag + ')');
   if (ch < 1 || ch > MAX_CH) throw new Error('Invalid WAV: ' + ch + ' channels');
   if (sr < MIN_SR || sr > MAX_SR) throw new Error('Invalid WAV: sample rate ' + sr + ' Hz');
   if (tag === 3 ? bits !== 32 && bits !== 64 : ![8, 16, 24, 32].includes(bits)) throw new Error('Unsupported WAV bit depth ' + bits);
-  const bps = bits >> 3, frames = Math.floor(dataLen / (bps * ch));
+  const bps = bits >> 3, frames = dataLen / (bps * ch);
+  if (align !== bps * ch || !Number.isInteger(frames)) throw new Error('WAV: ukuran frame tidak sesuai atau frame terakhir terpotong.');
+  checkSize(ch, frames, limits);
   const out = Array.from({ length: ch }, () => new Float32Array(frames));
   let o = dataOff;
   for (let i = 0; i < frames; i++) for (let c = 0; c < ch; c++) {
@@ -54,15 +72,24 @@ function readExt80(dv, o) { // IEEE 754 80-bit extended (AIFF sample rate)
   const se = dv.getUint16(o), hi = dv.getUint32(o + 2), lo = dv.getUint32(o + 6), sign = se & 0x8000 ? -1 : 1, e = se & 0x7FFF;
   if (!e && !hi && !lo) return 0; return sign * (hi * Math.pow(2, e - 16383 - 31) + lo * Math.pow(2, e - 16383 - 63));
 }
-export function decodeAiff(u8) {
-  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), isC = str4(dv, 8) === 'AIFC';
-  let p = 12, ch = 0, frames = 0, bits = 0, sr = 0, comp = 'NONE', dOff = -1;
-  while (p + 8 <= u8.length) {
+export function decodeAiff(u8, limits = {}) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), end = containerEnd(dv, false, 'AIFF'), isC = str4(dv, 8) === 'AIFC';
+  if (str4(dv, 0) !== 'FORM' || (!isC && str4(dv, 8) !== 'AIFF')) throw new Error('Invalid AIFF header');
+  let p = 12, ch = 0, frames = 0, bits = 0, sr = 0, comp = 'NONE', dOff = -1, dEnd = -1, blockSize = 0;
+  while (p + 8 <= end) {
     const id = str4(dv, p), sz = dv.getUint32(p + 4);
-    if (id === 'COMM') { if (p + 26 > u8.length) throw new Error('Invalid AIFF: COMM chunk truncated'); ch = dv.getInt16(p + 8); frames = dv.getUint32(p + 10); bits = dv.getInt16(p + 14); sr = readExt80(dv, p + 16); if (isC && sz >= 22 && p + 30 <= u8.length) comp = str4(dv, p + 26); }
-    else if (id === 'SSND') { if (p + 16 > u8.length) throw new Error('Invalid AIFF: SSND chunk truncated'); dOff = p + 16 + dv.getUint32(p + 8); }
+    if (sz > end - p - 8) throw new Error('AIFF: bagian berkas terpotong. Gunakan file lengkap.');
+    if (id === 'COMM') {
+      if (ch || sz < (isC ? 22 : 18)) throw new Error('Invalid AIFF: ambiguous or short COMM');
+      ch = dv.getInt16(p + 8); frames = dv.getUint32(p + 10); bits = dv.getInt16(p + 14); sr = readExt80(dv, p + 16);
+      if (isC) comp = str4(dv, p + 26);
+    } else if (id === 'SSND') {
+      if (dOff >= 0 || sz < 8) throw new Error('Invalid AIFF: ambiguous or short SSND');
+      dOff = p + 16 + dv.getUint32(p + 8); blockSize = dv.getUint32(p + 12); dEnd = p + 8 + sz;
+    }
     p += 8 + sz + (sz & 1);
   }
+  if (p < end) throw new Error('Invalid AIFF: incomplete chunk');
   if (!ch || dOff < 0) throw new Error('Invalid AIFF: missing COMM or SSND');
   if (ch < 1 || ch > MAX_CH) throw new Error('Invalid AIFF: ' + ch + ' channels');
   if (!(sr >= MIN_SR && sr <= MAX_SR)) throw new Error('Invalid AIFF: sample rate ' + sr + ' Hz');
@@ -70,7 +97,9 @@ export function decodeAiff(u8) {
   if (!['NONE', 'sowt', 'twos', 'fl32', 'FL32', 'fl64', 'FL64'].includes(comp)) throw new Error('Unsupported AIFF-C compression ' + comp);
   if (comp.toLowerCase() === 'fl64') bits = 64; else if (fl) bits = 32;
   if (!fl && (bits < 1 || bits > 32)) throw new Error('Unsupported AIFF bit depth ' + bits);
-  const bps = Math.ceil(bits / 8); frames = Math.min(frames, Math.max(0, Math.floor((u8.length - dOff) / (bps * ch))));
+  const bps = Math.ceil(bits / 8), extra = dEnd - dOff - frames * bps * ch;
+  if (!frames || extra < 0 || (extra && extra >= blockSize)) throw new Error('AIFF: panjang SSND tidak cocok dengan jumlah frame COMM.');
+  checkSize(ch, frames, limits);
   const out = Array.from({ length: ch }, () => new Float32Array(frames)); let o = dOff;
   for (let i = 0; i < frames; i++) for (let c = 0; c < ch; c++) {
     let v;

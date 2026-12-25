@@ -128,5 +128,11 @@ Selesai di audit 2026-11-19 (lihat `docs/AUDIT-2026-11-19.md`): silang-cek true 
 7. **Lisensi.** Belum ada file LICENSE.
 
 ## Live preview (jalur cepat)
-- `src/preview/preview-core.js` (DSP: Pre, EQ, kompresor, limiter; tanpa alokasi di process), `preview-params.js` (settings -> parameter), `preview-opts.js` (gain/ambang dari laporan render atau taksiran), `preview-worklet.js` (AudioWorklet, dibundel jadi teks `worklet-src` oleh build.mjs, dimuat dari Blob).
+- `src/preview/preview-core.js` (DSP: Pre, EQ, kompresor, limiter; tanpa alokasi di process), `preview-params.js` (settings -> parameter), `preview-opts.js` (gain/ambang dari laporan render atau taksiran), `preview-worklet.js` (AudioWorklet, dibundel menjadi berkas `preview-worklet.js` dan dimuat dari origin sendiri).
 - Hanya perkiraan untuk didengar saat mengatur. MASTER/EXPORT tetap memakai `src/engine` (tidak diubah). Tes: `tests/t_preview.mjs`, `tests/t_preview_opts.mjs`.
+
+## Studio 1.1
+
+- `src/engine/mixer.js`, `layers.js`, `stem-zip.js`: campur stem kering, pisah empat lapisan DSP, dan impor satu set WAV dari ZIP, semuanya di worker.
+- `src/engine/reference.js`: hanya profil angka yang boleh disimpan. `src/ui/studio.js` mengatur sesi dan `release.js` memisahkan pemeriksaan teknis dari penilaian musik.
+- Gunakan `npm test` termasuk `tests/t_studio_*.mjs`, `npm run build`, lalu `node tools/portable.mjs`. Uji di browser dengan panduan `docs/STUDIO.md`.

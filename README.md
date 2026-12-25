@@ -1,8 +1,10 @@
 # Lintang Audio
 
-Workstation mastering audio berbasis browser. Prosesnya deterministik (rule-based DSP), tanpa AI: file dan setting yang sama selalu menghasilkan hasil yang sama.
+**Studio 1.1** — [Panduan lagu Suno, mixer, profil referensi dan verifikasi hasil](docs/STUDIO.md).
 
-Demo: https://nada-master.vercel.app
+Workstation mixing dan mastering audio berbasis browser. Prosesnya deterministik (rule-based DSP), tanpa AI: file dan setting yang sama selalu menghasilkan hasil yang sama.
+
+Situs produksi (versi tergantung deployment): https://nada-master.vercel.app
 
 ## Ringkasan
 
@@ -69,9 +71,9 @@ Demo: https://nada-master.vercel.app
 
 ## Cara pakai
 
-1. Upload file audio.
-2. Pilih Category, Genre, Voicing, Mastering style, Loudness target, dan True-peak ceiling.
-3. Tekan **Master** (setelah render pertama tombolnya menjadi **Re-master**).
+1. Pilih satu lagu, atau impor 2–12 stem / ZIP WAV. Jika mengubah mixer, matikan Solo lalu klik **Terapkan mix ke A**.
+2. Tentukan Umum, Ada vokal atau Instrumental. Gunakan Jaga mix jadi bila perlu. Pilih Category, Genre, Voicing, Mastering style, Loudness target, dan True-peak ceiling.
+3. Opsional: atur Reference EQ dengan 1–5 lagu. Tekan **Master** (setelah render pertama tombolnya menjadi **Re-master**).
 4. Bandingkan lewat tombol **A Original** dan **B Mastered**. Biarkan Loudness-matched A/B tercentang supaya perbandingannya adil.
 5. Kalau belum cocok, ganti style atau setting, lalu tekan Re-master lagi.
 6. Pilih format ekspor lalu tekan **Export & verify**.
@@ -95,7 +97,7 @@ Hasil build ada di folder `dist/`:
 Sajikan lewat server lokal lalu buka alamatnya di browser, misalnya:
 
 ```bash
-python -m http.server -d dist 8080
+python -m http.server -d dist --bind 127.0.0.1 8080
 # atau
 npx serve dist
 ```
@@ -132,8 +134,8 @@ Semua tes memakai sinyal sintetis yang deterministik, jadi tidak butuh file audi
 
 ## Batasan yang perlu diketahui
 
-- Semua angka preset adalah titik awal yang terdokumentasi, belum dikalibrasi dengan audio referensi. Selalu cek dengan telinga, idealnya lewat headphone dan speaker.
-- Belum ada preview real-time. Setiap perubahan setting perlu render ulang penuh.
+- 68 preset adalah titik awal, bukan hasil kalibrasi terhadap semua rilisan profesional. Reference EQ bisa dikalibrasi per genre dengan file milik pengguna. Selalu cek dengan telinga, idealnya lewat headphone dan speaker.
+- Live Preview di Advanced memakai AudioWorklet pada versi HTTP lokal/HTTPS dan hanya perkiraan. Master akurat perlu render penuh.
 - Waktu render naik seiring panjang lagu dan kekuatan perangkat.
-- Belum ada mode offline atau PWA (tidak ada service worker maupun manifest).
+- Ada PWA, dan versi satu berkas lewat `node tools/portable.mjs` setelah build. Pemisahan empat lapisan bukan isolasi vokal asli.
 - Proyek tanpa lisensi yang dinyatakan di repo ini. Tambahkan file LICENSE kalau ingin dibagikan ulang.
