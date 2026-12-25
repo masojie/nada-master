@@ -73,7 +73,8 @@ export async function readStemZip(blob, progress = () => {}) {
   const items = await directory(blob), tracks = [];
   for (const f of items) {
     progress(tracks.length, items.length);
-    addStem(tracks, decodeWav(await unpack(blob, f)), f.name);
+    const maxPcmBytes = STEM_BYTES - tracks.reduce((n, t) => n + t.bytes, 0);
+    addStem(tracks, decodeWav(await unpack(blob, f), { maxPcmBytes, maxChannels: 2 }), f.name);
   }
   return tracks;
 }

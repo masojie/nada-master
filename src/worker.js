@@ -8,7 +8,8 @@ import { renderMaster } from './engine/chain.js';
 import { runQC } from './engine/qc.js';
 import { exportAudio } from './engine/exporter.js';
 import { referenceProfile } from './engine/reference.js';
-import { addStem, checkPcm, mixStems, stripDefaults, trackInfo, STEM_COUNT } from './engine/mixer.js';
+import { addStem, checkPcm, mixStems, stripDefaults, trackInfo, STEM_COUNT, STEM_BYTES } from './engine/mixer.js';
+import { matchExcerpt } from './engine/audition.js';
 import { splitLayers } from './engine/layers.js';
 import { readStemZip } from './engine/stem-zip.js';
 let src = null, an = null, out = null, group = null, pending = null, archiveBusy = false;
@@ -18,10 +19,11 @@ function plan(opts = {}) {
   const base = resolveSettings(opts);
   return planAdaptive(base, an, getGenre(base.meta.genre), opts);
 }
-function decode(m) {
+function decode(m, used = 0) {
   if (m.chans) return { chans: m.chans, fs: m.fs, info: m.info || {} };
   const u8 = new Uint8Array(m.buffer), k = detectFormat(u8);
-  const d = k === 'wav' ? decodeWav(u8) : k === 'aiff' ? decodeAiff(u8) : k === 'flac' ? decodeFlac(u8) : null;
+  const limits = { maxPcmBytes: STEM_BYTES - used, maxChannels: 2, verify: true };
+  const d = k === 'wav' ? decodeWav(u8, limits) : k === 'aiff' ? decodeAiff(u8, limits) : k === 'flac' ? decodeFlac(u8, limits) : null;
   if (!d) throw new Error('Unsupported file format');
   return { chans: d.chans, fs: d.fs, info: { name: m.name, size: u8.length, ...d.info } };
 }
@@ -32,13 +34,13 @@ function load(chans, fs, info = {}, nextGroup = null, mix = null) {
   if (!chans || !chans.length || !chans[0].length) throw new Error('The file contains no audio samples');
   const notes = [];
   if (info.crcErrors) notes.push('FLAC: ' + info.crcErrors + ' damaged frame(s) were muted (file truncated or corrupt).');
-  if (chans.length > 2) { chans = chans.slice(0, 2); notes.push('Multichannel file: first two channels used.'); }
+  if (chans.length > 2) { info = { ...info, incompleteChannels: true }; chans = chans.slice(0, 2); notes.push('Multichannel: first two channels for inspection only. Import a stereo downmix to master.'); }
   checkPcm(chans, fs);
   if (mix) notes.push(`Mix ${nextGroup.tracks.length} track · trim bus ${mix.trimDb} dB.`);
   const note = notes.length ? notes.join(' ') : null;
   post({ type: 'progress', id: 'analysis', label: 'Analysing source' });
   const t = Date.now(), analysis = analyzeAudio(chans, fs), pcm = copies(chans);
-  src = { chans, fs, damaged: !!info.crcErrors }; an = analysis; out = null; group = nextGroup;
+  src = { chans, fs, damaged: !!(info.crcErrors || info.incompleteChannels) }; an = analysis; out = null; group = nextGroup;
   post({ type: 'loaded', info: { name: 'track', ...info, fs, channels: chans.length, frames: chans[0].length, duration: chans[0].length / fs, note, ms: Date.now() - t },
     mixer: group && describe(group, mix), analysis: an, pcm }, pcm.map((c) => c.buffer));
 }
@@ -51,7 +53,8 @@ function stageStem(m) {
   if (!Number.isInteger(m.total) || m.total < 2 || m.total > STEM_COUNT) throw new Error('Pilih 2–12 stem.');
   if (m.index === 0) pending = { tracks: [], total: m.total };
   if (!pending || pending.total !== m.total || m.index !== pending.tracks.length) throw new Error('Impor terputus. Pilih ulang semua stem.');
-  addStem(pending.tracks, decode(m), m.name);
+  const used = pending.tracks.reduce((n, t) => n + t.bytes, 0);
+  addStem(pending.tracks, decode(m, used), m.name);
   if (pending.tracks.length < m.total) { post({ type: 'nextStem', index: pending.tracks.length }); return; }
   const tracks = pending.tracks; pending = null; importTracks(tracks);
 }
@@ -83,7 +86,8 @@ self.onmessage = (e) => {
       if (m.type === 'applyMix') commitMix(group, m.controls);
       else {
         const a = mixStems(group.tracks, m.controls, m.start ?? 0);
-        post({ type: 'audition', pcm: a.chans, fs: a.fs, start: a.start, meters: a.meters, trimDb: a.trimDb }, a.chans.map((x) => x.buffer));
+        const match = m.compare ? matchExcerpt(src, a) : null;
+        post({ type: 'audition', match, pcm: a.chans, fs: a.fs, start: a.start, meters: a.meters, trimDb: a.trimDb }, a.chans.map((x) => x.buffer));
       }
     } else if (m.type === 'dryStem' || m.type === 'printMix') {
       const tr = group && Number.isInteger(m.index) && group.tracks[m.index];
@@ -101,6 +105,7 @@ self.onmessage = (e) => {
       const p = plan(m.opts); post({ type: 'plan', request: m.request, settings: p.settings, actions: p.actions, problems: p.problems });
     } else if (m.type === 'master') {
       if (!src) throw new Error('No audio loaded');
+      if (src.damaged) throw new Error('Master memerlukan sumber mono atau stereo yang utuh.');
       const p = plan(m.opts), S = m.settings || p.settings, t = Date.now();
       const rendered = renderMaster(src, S, an, (s) => post({ type: 'progress', id: s.id, label: s.label }));
       checkPcm(rendered.chans, rendered.fs);

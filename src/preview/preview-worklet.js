@@ -8,7 +8,16 @@ class LintangPreview extends AudioWorkletProcessor {
     this.core = new PreviewCore(sampleRate, DEFAULT_PARAMS);
     this.iL = new Float64Array(CAP); this.iR = new Float64Array(CAP); this.oL = new Float64Array(CAP); this.oR = new Float64Array(CAP);
     this.m = new Float64Array(8); this.blocks = 0; this.msAcc = 0; this.expect = -1; this.glitch = 0;
-    this.port.onmessage = (e) => { const d = e.data; if (d && d.params) { this.core.setParams(d.params); if (d.settle) this.core.settle(); } else if (d && d.reset) this.core.reset(); };
+    this.port.onmessage = (e) => {
+      const d = e.data;
+      if (d && d.params) {
+        // A new attachment/seek is not parameter automation. Flush delayed audio,
+        // IIR state and meters, but preserve all three during a continuous adjustment.
+        if (d.settle) { this.core.reset(); this.core.resetMeters(); this.blocks = 0; this.msAcc = 0; this.glitch = 0; }
+        this.core.setParams(d.params);
+        if (d.settle) this.core.settle();
+      } else if (d && d.reset) this.core.reset();
+    };
   }
   process(inputs, outputs) {
     const o = outputs[0], n = Math.min(o[0].length, CAP), inp = inputs[0], t0 = Date.now();

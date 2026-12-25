@@ -67,7 +67,7 @@ class BitWriter {
 }
 // ---------- decoder ----------
 const MAX_SEC = 3600; // streams longer than 60 minutes are refused (also guards against decompression bombs made of CONSTANT frames)
-export function decodeFlac(u8) {
+export function decodeFlac(u8, limits = {}) {
   let p = id3Size(u8);
   if (p + 4 > u8.length || String.fromCharCode(u8[p], u8[p + 1], u8[p + 2], u8[p + 3]) !== 'fLaC') throw new Error('Not a FLAC stream');
   p += 4; let si = null, last = false;
@@ -75,14 +75,19 @@ export function decodeFlac(u8) {
     if (p + 4 > u8.length) throw new Error('FLAC: truncated metadata');
     const hdr = u8[p]; last = !!(hdr & 0x80); const type = hdr & 0x7F, len = (u8[p + 1] << 16) | (u8[p + 2] << 8) | u8[p + 3]; p += 4;
     if (p + len > u8.length) throw new Error('FLAC: truncated metadata block');
-    if (type === 0) { if (len < 34) throw new Error('FLAC: invalid STREAMINFO'); const r = new BitReader(u8, p), blk = r.read(16); r.read(16); r.read(24); r.read(24);
+    if (type === 0) { if (len < 34) throw new Error('FLAC: invalid STREAMINFO'); const r = new BitReader(u8, p); r.read(16); const blk = r.read(16); r.read(24); r.read(24);
       si = { blk, sr: r.read(20), ch: r.read(3) + 1, bits: r.read(5) + 1, total: r.read(36) }; si.md5 = u8.slice(p + 18, p + 34); }
     p += len;
   }
   if (!si) throw new Error('FLAC: missing STREAMINFO');
   if (!si.sr || si.bits < 4) throw new Error('FLAC: invalid STREAMINFO');
   const maxFrames = si.sr * MAX_SEC; if (si.total > maxFrames) throw new Error('FLAC: streams longer than 60 minutes are not supported');
-  let cap = si.total || 1 << 20; let out = Array.from({ length: si.ch }, () => new Int32Array(cap)); let pos = 0, crcErr = 0, expect = p;
+  if (si.ch > (limits.maxChannels ?? 8)) throw new Error('File FLAC multikanal. Buat downmix mono atau stereo dahulu.');
+  const budget = Math.floor((limits.maxPcmBytes ?? Infinity) / (si.ch * 4));
+  const tooLarge = () => new Error('PCM FLAC melebihi batas memori sesi. Kurangi durasi atau jumlah stem.');
+  if (si.total > budget) throw tooLarge();
+  let discontinuous = false;
+  let cap = si.total || Math.min(budget, 1 << 20); let out = Array.from({ length: si.ch }, () => new Int32Array(cap)); let pos = 0, crcErr = 0, expect = p;
   const BS = [0, 192, 576, 1152, 2304, 4608, 0, 0, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768], SS = [0, 8, 12, 0, 16, 20, 24, 32];
   while (p + 2 < u8.length) {
     if (u8[p] !== 0xFF || (u8[p + 1] & 0xFE) !== 0xF8) { p++; continue; }
@@ -96,24 +101,36 @@ export function decodeFlac(u8) {
     if (!bs || nch !== si.ch || chA > 10 || extra === 1 || extra > 7 || hpos >= u8.length || crc8(u8, fstart, hpos) !== hcrc) { if (fstart === expect) crcErr++; p++; continue; }
     const at = fixed ? num * (si.blk || bs) : num; // position from the frame number: a lost or damaged frame leaves silence, never a timing shift
     if (at + bs > maxFrames) throw new Error('FLAC: streams longer than 60 minutes are not supported');
-    if (at + bs > cap) { cap = Math.max(cap * 2, at + bs); out = out.map((a) => { const b = new Int32Array(cap); b.set(a); return b; }); }
+    if (at + bs > budget) throw tooLarge();
+    if (at !== pos) discontinuous = true;
+    if (si.total && at + bs > si.total) throw new Error('FLAC: frame melewati durasi STREAMINFO.');
+    if (at + bs > cap) { cap = Math.min(budget, Math.max(cap * 2, at + bs)); out = out.map((a) => { const b = new Int32Array(cap); b.set(a); return b; }); }
     let sub = null;
     try { sub = []; for (let c = 0; c < nch; c++) { const side = (chA === 8 && c === 1) || (chA === 9 && c === 0) || (chA === 10 && c === 1); sub.push(decodeSubframe(r, bs, bits + (side ? 1 : 0))); } r.align(); } catch (e) { sub = null; }
     if (!sub || r.p + 2 > u8.length || crc16(u8, fstart, r.p) !== r.read(16)) { crcErr++; pos = Math.max(pos, at + bs); p = fstart + 2; continue; } // damaged frame: muted
     for (let i = 0; i < bs; i++) {
       const a = sub[0][i], b = nch > 1 ? sub[1][i] : 0; let L = a, R = b;
-      if (chA === 8) { R = a - b; } else if (chA === 9) { L = a + b; R = b; } else if (chA === 10) { const m = a * 2 + (b & 1); L = (m + b) >> 1; R = (m - b) >> 1; }
+      if (chA === 8) { R = a - b; } else if (chA === 9) { L = a + b; R = b; } else if (chA === 10) { const m = a * 2 + (b & 1); L = (m + b) / 2; R = (m - b) / 2; }
       out[0][at + i] = L; if (nch > 1) out[1][at + i] = R; for (let c = 2; c < nch; c++) out[c][at + i] = sub[c][i];
     }
     pos = Math.max(pos, at + bs); p = r.p; expect = p;
   }
+  // Individual CRCs cannot detect a whole frame removed at a clean boundary.
+  // Preserve the diagnostic decoder's muted-frame result; never use it for a session.
+  if (limits.verify && crcErr) throw new Error('FLAC: frame rusak. Gunakan salinan yang utuh.');
+  if (!crcErr && (discontinuous || (si.total && pos !== si.total))) throw new Error('FLAC: frame hilang, tidak berurutan, atau durasi tidak sesuai.');
   const scale = 1 / Math.pow(2, si.bits - 1), n = si.total ? Math.min(pos, si.total) : pos;
+  const ints = out.map((a) => a.subarray(0, n));
+  if (limits.verify && si.md5.some((v) => v !== 0)) {
+    const got = md5OfInts(ints, si.bits);
+    if (got.some((v, i) => v !== si.md5[i])) throw new Error('FLAC: checksum sampel tidak sesuai dengan STREAMINFO.');
+  }
   const chans = out.map((a) => { const f = new Float32Array(n); for (let i = 0; i < n; i++) f[i] = a[i] * scale; return f; });
-  return { chans, fs: si.sr, ints: out.map((a) => a.subarray(0, n)), info: { codec: 'FLAC', bitDepth: si.bits, isFloat: false, channels: si.ch, crcErrors: crcErr, md5: si.md5 } };
+  return { chans, fs: si.sr, ints, info: { codec: 'FLAC', bitDepth: si.bits, isFloat: false, channels: si.ch, crcErrors: crcErr, md5: si.md5 } };
 }
 function decodeSubframe(r, n, bps) {
   r.read(1); const t = r.read(6); let wasted = 0; if (r.read(1)) wasted = r.unary() + 1;
-  const b = bps - wasted, s = new Int32Array(n);
+  const b = bps - wasted, s = bps > 32 ? new Float64Array(n) : new Int32Array(n);
   if (t === 0) { const v = r.sread(b); s.fill(v); }
   else if (t === 1) { for (let i = 0; i < n; i++) s[i] = r.sread(b); }
   else if (t >= 8 && t <= 12) { const ord = t - 8; for (let i = 0; i < ord; i++) s[i] = r.sread(b); flacResidual(r, s, n, ord);
@@ -123,7 +140,7 @@ function decodeSubframe(r, n, bps) {
     flacResidual(r, s, n, ord); const sc = Math.pow(2, -shift);
     for (let i = ord; i < n; i++) { let acc = 0; for (let j = 0; j < ord; j++) acc += co[j] * s[i - j - 1]; s[i] += Math.floor(acc * sc); } }
   else throw new Error('FLAC: reserved subframe type ' + t);
-  if (wasted) for (let i = 0; i < n; i++) s[i] *= (1 << wasted);
+  if (wasted) for (let i = 0; i < n; i++) s[i] *= 2 ** wasted;
   return s;
 }
 function flacResidual(r, s, n, ord) {
