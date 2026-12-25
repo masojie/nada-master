@@ -62,11 +62,26 @@ function applyMode(s, mode) {
   } else { s.loud.maxLimitLu = 3.5; }
 }
 export function getGenre(id) { return genreById[id] || GENRES[0]; }
-export function resolveSettings({ genre = GENRES[0].id, mode = 'modern', voicing = 'balanced', loudness = 'auto', customLufs, ceilingDb, adaptive = true } = {}) {
+export function resolveSettings({ genre = GENRES[0].id, mode = 'modern', voicing = 'balanced', loudness = 'auto', customLufs, ceilingDb, adaptive = true, sourceKind = 'mix', protect = false } = {}) {
   const g = applyVoicing(getGenre(genre), voicing), s = fromPreset(g); applyMode(s, mode);
   const lt = LOUDNESS_TARGETS.find((t) => t.id === loudness);
   s.loud.targetLufs = +(loudness === 'custom' && isFinite(customLufs) ? customLufs : (lt && lt.lufs != null ? lt.lufs : modeTarget(mode, g.lufs))).toFixed(1);
   if (isFinite(ceilingDb)) s.lim.ceilingDb = ceilingDb; s.adaptive.on = adaptive !== false;
-  s.meta = { genre: g.id, genreName: g.name, mode, voicing, loudness };
+  sourceKind = ['vocal', 'instrumental'].includes(sourceKind) ? sourceKind : 'mix';
+  // Require an explicit vocal mix to enable voice-specific bands. Still editable in the rack.
+  if (sourceKind !== 'vocal') { s.dyneq.bands[1].on = false; s.dyneq.bands[3].on = false; }
+  if (protect === true) {
+    // Second-pass master: do not impose another round of compression, clipping or stereo processing.
+    for (const id of ['clip', 'mb', 'comp', 'sat', 'stereo']) s[id].bypass = true;
+    s.pre.rumble = false;
+    s.eq.bands = s.eq.bands.filter((b) => !['hp','lp','notch'].includes(b.type));
+    for (const b of s.eq.bands) b.g = +((b.g || 0) * 0.25).toFixed(2);
+    for (const key of ['airDb', 'lowDb', 'clarityDb', 'presenceDb']) s.tone[key] = +(s.tone[key] * 0.25).toFixed(2);
+    s.dyneq.bands.forEach((b) => { b.rangeDb = Math.min(b.rangeDb, 1); });
+    s.loud.maxLimitLu = 1; s.loud.preserveDynamics = true;
+    Object.assign(s.lim, { style: 'transparent', tpDetect: true, lookaheadMs: 5 });
+    s.adaptive.strength = Math.min(0.35, s.adaptive.strength);
+  }
+  s.meta = { genre: g.id, genreName: g.name, mode, voicing, loudness, sourceKind, protect: protect === true };
   return s;
 }

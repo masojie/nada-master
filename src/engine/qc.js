@@ -4,10 +4,11 @@ export function runQC(m, o, rep, S) {
   // a silent master has no programme loudness: loudness, stereo and dynamics checks do not apply (they used to report false FAILs)
   const silent = !isFinite(m.loudness.integrated);
   if (silent) add('silent', 'info', 'Silent master', 'No measurable programme loudness', 'Check the source file.');
+  if (o.clipRuns > 0) add('sourceClip', 'warn', 'Possible clipping in source', o.clipRuns + ' runs', 'Lowering the master does not restore damaged peaks. Compare the original chorus.');
   add('clip', m.samplePeakDb < -0.05 ? 'pass' : 'fail', 'No clipped samples', 'Sample peak ' + f(m.samplePeakDb, 2) + ' dBFS', 'Lower the ceiling.');
   add('tp', m.truePeak.dbtp <= S.lim.ceilingDb + 0.05 ? 'pass' : 'fail', 'True-peak ceiling', f(m.truePeak.dbtp, 2) + ' dBTP (ceiling ' + S.lim.ceilingDb + ')', 'Lower the ceiling.');
   const L = rep.loudness || {}, lim = rep.stages.lim || {};
-  add('loud', silent ? 'info' : Math.abs(m.loudness.integrated - S.loud.targetLufs) <= 0.5 ? 'pass' : (L.capped ? 'info' : 'warn'), 'Loudness target', f(m.loudness.integrated) + ' LUFS (target ' + S.loud.targetLufs + ')', L.capped ? 'Capped to protect dynamics — use Loud mode or accept a quieter master.' : 'Adjust target.');
+  add('loud', silent ? 'info' : Math.abs(m.loudness.integrated - S.loud.targetLufs) <= 0.5 ? 'pass' : (L.capped ? 'info' : 'warn'), 'Loudness target', f(m.loudness.integrated) + ' LUFS (target ' + S.loud.targetLufs + ')', L.capped ? 'Capped to protect dynamics. Compare the quieter master at matched volume.' : 'Adjust target.');
   const heavy = (L.limitingLu > S.loud.maxLimitLu + 0.5) || (lim.pctOver3dB > 25) || (lim.maxGrDb < -9);
   add('limit', heavy ? 'warn' : 'pass', 'Limiting amount', 'Limiting ' + f(L.limitingLu, 2) + ' LU · max GR ' + f(lim.maxGrDb, 1) + ' dB · GR>3 dB ' + f(lim.pctOver3dB, 1) + '% of time', 'Lower the target or use Dynamic mode.');
   const cl = rep.stages.clip || {}; add('dist', cl.bypassed || !(cl.distortionDb > -35) ? 'pass' : 'warn', 'Clipper distortion', cl.bypassed ? 'Clipper off' : f(cl.distortionDb) + ' dB re signal (' + f(cl.clippedPct, 2) + '% samples)', 'Raise clipper threshold.');

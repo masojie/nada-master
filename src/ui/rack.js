@@ -9,7 +9,7 @@ export const getPath = (o, p) => String(p).split('.').reduce((x, k) => (x == nul
 export const dbF = (v, d = 1) => (v > 0 ? '+' : v < 0 ? '-' : '') + Math.abs(v).toFixed(d) + ' dB';
 export const hzF = (f) => (f >= 1000 ? (f / 1000).toFixed(2).replace(/\.?0+$/, '') + ' kHz' : Math.round(f) + ' Hz');
 // format tampilan nilai per jenis (dipakai juga oleh app.js untuk memperbarui angka saat fader digeser)
-export const FMT = { db: (v) => dbF(v), db0: (v) => dbF(v, 0), hz: hzF, pct: (v) => v + ' %', ms: (v) => v + ' ms', lufs: (v) => v.toFixed(1) + ' LUFS', lu: (v) => v.toFixed(1) + ' LU', x: (v) => v.toFixed(1) + ':1', n1: (v) => v.toFixed(1), n2: (v) => v.toFixed(2), plain: (v) => String(v), dbn: (v) => v + ' dB', q: (v) => v.toFixed(1) };
+export const FMT = { db: (v) => dbF(v, Math.abs(v * 10 - Math.round(v * 10)) > 0.0001 ? 2 : 1), db0: (v) => dbF(v, 0), hz: hzF, pct: (v) => v + ' %', ms: (v) => v + ' ms', lufs: (v) => v.toFixed(1) + ' LUFS', lu: (v) => v.toFixed(1) + ' LU', x: (v) => v.toFixed(1) + ':1', n1: (v) => v.toFixed(1), n2: (v) => v.toFixed(2), plain: (v) => String(v), dbn: (v) => v + ' dB', q: (v) => v.toFixed(1) };
 const fmt = (k, v) => (isFinite(v) ? (FMT[k] || FMT.plain)(v) : '—');
 const lg = (f) => Math.log(f / 20) / Math.log(1000);
 const sig = (x) => 1 / (1 + Math.exp(-x));
@@ -90,7 +90,7 @@ function uEq(c) {
   const svg = '<svg class=eqsvg viewBox="0 0 350 150" role=img aria-label="Kurva respons EQ">' + ln(15, 75, 335, 75) + ln(15, 42, 335, 42, 1) + ln(15, 108, 335, 108, 1) + ln(90, 10, 90, 140, 1) + ln(196, 10, 196, 140, 1) + ln(303, 10, 303, 140, 1) + tx(92, 146, '100') + tx(198, 146, '1k') + tx(305, 146, '10k') + tx(17, 40, '+6') + tx(17, 106, '-6')
     + '<path d="' + fill + '" style="fill:var(--accent);fill-opacity:.16;stroke:none"/><path d="' + line + '" style="fill:none;stroke:var(--text);stroke-width:2;stroke-linejoin:round"/>'
     + bands.map((q, j) => '<circle cx=' + X(q.f).toFixed(1) + ' cy=' + Y(q.type === 'bell' || q.type === 'lowshelf' || q.type === 'highshelf' ? q.g : 0).toFixed(1) + ' r=' + (j === i ? 7 : 5) + ' style="fill:var(' + (j === i ? '--accent' : '--panel') + ');stroke:var(--text);stroke-width:1.5;opacity:' + (q.on ? 1 : 0.4) + '"/>').join('') + '</svg>';
-  const tabs = bands.map((q, j) => '<button data-ui=eqSel data-v=' + j + ' class="' + (j === i ? 'on ' : '') + (q.on ? '' : 'byp') + '" aria-label="Band ' + (j + 1) + ' ' + q.type + (q.auto ? ' otomatis' : '') + '" title="' + (q.auto ? 'Dibuat otomatis oleh Adaptive correction' : 'Band ' + (j + 1)) + '">' + (j + 1) + (q.auto ? '<sup>A</sup>' : '') + '</button>').join('') + '<button data-add=eq.bands aria-label="Tambah band EQ">+</button>';
+  const tabs = bands.map((q, j) => '<button data-ui=eqSel data-v=' + j + ' class="' + (j === i ? 'on ' : '') + (q.on ? '' : 'byp') + '" aria-label="Band ' + (j + 1) + ' ' + q.type + (q.auto ? (q.reference ? ' referensi' : ' otomatis') : '') + '" title="' + (q.auto ? (q.reference ? 'Reference EQ' : 'Dibuat otomatis oleh Adaptive correction') : 'Band ' + (j + 1)) + '">' + (j + 1) + (q.auto ? (q.reference ? '<sup>R</sup>' : '<sup>A</sup>') : '') + '</button>').join('') + '<button data-add=eq.bands aria-label="Tambah band EQ">+</button>';
   let ctl = '';
   if (b) {
     const p = 'eq.bands.' + i, tgain = b.type === 'bell' || b.type === 'lowshelf' || b.type === 'highshelf', hl = b.type === 'hp' || b.type === 'lp', qdead = hl && b.slope >= 24;
@@ -107,7 +107,7 @@ function uEq(c) {
 function uDyn(c) {
   const s = c.s, d = s.dyneq, r = rep(c, 'dyneq'), auto = d.autoThr !== false;
   const rows = d.bands.map((b, i) => {
-    const p = 'dyneq.bands.' + i, on = b.on && !d.bypass, rb = r && r.bands ? r.bands[i] : null, gr = rb && isFinite(rb.maxGrDb) ? Math.abs(rb.maxGrDb) : NaN;
+    const p = 'dyneq.bands.' + i, on = b.on && !d.bypass, rb = on && r && r.bands ? r.bands.find((item) => item.name === b.name) : null, gr = rb && isFinite(rb.maxGrDb) ? Math.abs(rb.maxGrDb) : NaN;
     const kn = (o) => { const v = getPath(s, o.p), dis = !!o.dis; return '<div class=kb style="opacity:' + (dis ? 0.35 : 1) + '">' + knobSvg((v - o.min) / (o.max - o.min), 1) + '<span data-rd="' + o.p + '" data-k=' + o.k + '>' + fmt(o.k, v) + '</span><span class=cap>' + o.label + '</span><div class=stp>' + stepBtns(Object.assign({ label: b.name + ' ' + o.label }, o, { dis }), v) + '</div></div>'; };
     const thrShown = auto && rb ? '<div class=kb style="opacity:.35">' + knobSvg((rb.thrDb + 60) / 60, 1) + '<span>' + rb.thrDb + ' dB</span><span class=cap>THR AUTO</span></div>' : kn({ p: p + '.thrDb', label: 'THR', min: -60, max: 0, st: 1, k: 'db0', dis: auto });
     return '<div class="dynrow' + (b.on ? '' : ' off') + '"><div class=hd><button class=onb data-tog="' + p + '.on" aria-pressed=' + !!b.on + ' aria-label="' + esc(b.name) + (b.on ? ' aktif' : ' mati') + '">' + (b.on ? 'ON' : 'OFF') + '</button><span class=nm>' + esc(b.name) + '</span><span class=fq>' + hzF(b.f) + '</span></div>'
@@ -137,7 +137,7 @@ function uComp(c) {
 // 05 Multiband
 function uMb(c) {
   const s = c.s, m = s.mb, names = ['LOW', 'LO-MID', 'HI-MID', 'HIGH'], sl = cl(c.ui.mbSel, 0, 3), xo = m.xover, xs = [14, PX(lg(xo[0])), PX(lg(xo[1])), PX(lg(xo[2])), 268], r = rep(c, 'mb'), auto = m.autoThr !== false;
-  let rects = ''; names.forEach((nm, i) => { const on = m.bands[i].on, x = xs[i] + (i ? 1 : 0), w = xs[i + 1] - xs[i] - (i ? 1 : 0) - (i < 3 ? 1.5 : 0), rb = r && r.bands ? r.bands[i] : null, gr = rb && isFinite(rb.maxGrDb) ? Math.abs(rb.maxGrDb) : 0;
+  let rects = ''; names.forEach((nm, i) => { const on = m.bands[i].on, x = xs[i] + (i ? 1 : 0), w = xs[i + 1] - xs[i] - (i ? 1 : 0) - (i < 3 ? 1.5 : 0), rb = on && r && r.bands ? r.bands.find((item) => item.name === b.name) : null, gr = rb && isFinite(rb.maxGrDb) ? Math.abs(rb.maxGrDb) : 0;
     rects += R(x, 30, w, 54, i === sl ? 'text' : 'soft', on ? 0.95 : 0.3) + (on && gr > 0 ? R(x, 8, w, Math.min(22, gr * 10), 'accent', 0.9) : ''); });
   const fx = (k) => (k >= 1000 ? k / 1000 + 'k' : String(k)), b = 'mb.bands.' + sl;
   const shapes = rects + L(14, 84, 268, 84, { c: 'line' }) + xs.slice(1, 4).map((x) => L(x, 8, x, 84, { c: 'line', dash: '2 3' })).join('');

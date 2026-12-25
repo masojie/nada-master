@@ -1,0 +1,77 @@
+// @slow
+// Exercise the bundled worker with Studio messages. A bad group must not destroy a previous mix.
+import fs from 'node:fs';
+import { suite } from './lib/harness.mjs';
+import * as S from './lib/signals.mjs';
+import { buildDist } from './lib/build.mjs';
+import { createWorkerHost } from './lib/worker-host.mjs';
+import { encodeWav, decodeWav } from '../src/engine/codecs.js';
+import { exportAudio } from '../src/engine/exporter.js';
+import { releaseState, releaseReport } from '../src/ui/release.js';
+import { stripHtml } from '../src/ui/studio.js';
+import { stripDefaults } from '../src/engine/mixer.js';
+import { renderRack } from '../src/ui/rack.js';
+import { master } from './lib/pipeline.mjs';
+const t = suite('studio-flow'), rate = 44100;
+const {worker,html} = buildDist(), w = createWorkerHost(worker), src = S.music(rate,3.3,{peakDb:-4}), opts = { genre:'pop-indonesia', mode:'modern', protect:true, sourceKind:'instrumental', ceilingDb:-1.5 };
+const send = (m,k) => { const res = w.send(m).at(-1); t.ok(`${m.type} → ${k}`, res?.type === k,res?.message || ''); return res; };
+const file = (chans) => encodeWav(chans, rate, 32, true).buffer;
+const audio = send({type:'decode',name:'Original.wav',buffer:file(src)},'loaded');
+const ref = send({type:'reference',name:'My-private-song.wav',buffer:file(S.pinkNoise(rate,3.1,-20))},'reference');
+t.ok('no audio or names in reference', ref.profile?.count===1 && !ref.pcm && !JSON.stringify(ref).includes('My-private'));
+send({type:'reference',buffer:file(S.silence(rate,3.2))},'error');
+const options = {...opts,reference:ref.profile,matchAmount:65};
+const plan=send({type:'plan',opts:options,request:43},'plan');
+t.ok('plan correlation key',plan.request===43 && plan.settings.meta.matchAmount === 65);
+const rendered=send({type:'master',opts:options},'mastered');
+t.ok('worker preserves source length, not reference', rendered.pcm[0].length===src[0].length && S.maxAbsDiff(src,audio.pcm)===0);
+t.ok('reference controls reach final render',rendered.settings.eq.bands.some((b)=>b.reference) && rendered.report.stages.comp.bypassed && rendered.analysis.truePeak.dbtp<=-1.45);
+const before = send({type:'export',opts:{format:'wav',bits:24,ceilingDb:-1.5}},'exported');
+t.ok('loudness and peak remeasured after writing',before.ok && before.checks.some((q)=>q.title==='Integrated after export' && q.value.includes('LUFS')));
+const st = { an:audio.analysis, man:rendered.analysis, report:rendered.report, rendered:rendered.settings,qc:rendered.qc,bufB:true };
+t.ok('verified output allowed',releaseState(st).ok);
+for(const changed of [{stale:true},{mixDirty:true},{planning:true},{bufB:false},{info:{crcErrors:1}},{qc:rendered.qc.filter((q)=>q.id!=='int')},{qc:rendered.qc.map((q)=>q.id==='tp'?{...q,status:'fail'}:q)},{man:{loudness:{integrated:-Infinity}}}]) {
+  t.ok(`unfit output gated: ${Object.keys(changed)[0]}`, !releaseState({...st,...changed}).ok);
+}
+const json = JSON.stringify(releaseReport(st,before));
+t.ok('report contains correct export and no personal audio', json.includes('truePeakDbtp') && json.includes('bit-exact') && !/Original.wav|My-private|"pcm"/.test(json));
+t.throws('failed file gets no QC report',()=>releaseReport(st,{...before,ok:false}));
+t.throws('non-finite data never quantized to silence',()=>exportAudio([Float32Array.of(NaN)],rate,{format:'wav',bits:24}));
+const part={type:'stem',total:2,index:0,name:'vocals.wav',buffer:file(src)};
+send(part,'nextStem');send({...part,index:1,name:'bass.wav',buffer:file(S.sine(rate,1,220))},'error');
+const again=send({type:'export',opts:{format:'wav',bits:24,ceilingDb:-1.5}},'exported');
+t.ok('previous project unaffected by partial imports',Buffer.from(before.bytes).equals(Buffer.from(again.bytes)));
+const layers=send({type:'layers',name:'local mix.wav'},'mixerReady').mixer;
+t.ok('local split creates four tracks with no raw data leaked',layers.tracks.length===4 && !layers.tracks[0].chans);
+const layer=send({type:'dryStem',index:2},'dryStem'), decoded = decodeWav(layer.bytes);
+t.ok('centre layer available as 32f dual mono',decoded.info.bitDepth===32 && decoded.chans.length===2 && S.maxAbsDiff([decoded.chans[0]],[decoded.chans[1]])===0);
+const solo=layers.controls.map((d,i)=>({...d,solo:i===0}));
+send({type:'applyMix',controls:solo},'error');
+const hear=send({type:'hearMix',controls:solo,start:0.75},'audition');
+t.ok('audition limited to soloed channel and chosen start',hear.meters.filter((m)=>m.audible).length===1 && hear.pcm[0].length===src[0].length-0.75*rate);
+const merged=send({type:'applyMix',controls:layers.controls},'loaded');
+t.atMost('recombine with neutral controls',S.maxAbsDiff(src,merged.pcm),1e-7);
+send({type:'export',opts:{format:'wav',bits:24}},'error');
+send(part,'nextStem');const pair=send({...part,index:1,name:'drums.wav',buffer:file(S.sine(rate,3.3,40,-15))},'loaded');
+t.ok('import A = stereo mix',pair.mixer.kind==='stems' && pair.mixer.tracks.length===2);
+const switched=send({type:'applyMix',controls:[{},{mute:true}]},'loaded');t.near('applied mute reaches analysis',S.maxAbsDiff(src,switched.pcm),0,0);
+const pre=send({type:'printMix'},'dryStem');t.near('premaster f32 is the applied mix, not dry sum',S.maxAbsDiff(decodeWav(pre.bytes).chans,switched.pcm),0,0);
+const newMaster=send({type:'master',opts},'mastered');
+const fl=send({type:'export',opts:{format:'flac',bits:24,sampleRate:48000,ceilingDb:-1.5}},'exported');
+t.ok('FLAC after stem mix passes 48 kHz resampling',fl.ok && fl.fs===48000 && newMaster.settings.meta.sourceKind==='instrumental');
+t.section('Guarded loudness respects simultaneous constraints');
+for (const inp of [src,S.pinkNoise(rate,1.1,-19),S.impulse(rate,1.1,0.4,0.9)]) {
+ const test=master(inp,rate,'pop-modern','loud',{protect:true,loudness:'custom',customLufs:-6,ceilingDb:-2}).out;
+ t.atMost('guarded gain reduction',-test.report.stages.lim.maxGrDb,3,' dB');
+ t.atMost('guarded integrated limiting',test.report.loudness.limitingLu,1,' LU');
+ t.atMost('peak always safe',test.analysis.truePeak.dbtp,-1.95,' dBTP');
+ t.ok('unreachable target reported',test.report.loudness.capped || Math.abs(test.analysis.loudness.integrated+6)<0.15);
+}
+t.section('UI wiring');
+const app=fs.readFileSync(new URL('../src/ui/app.js',import.meta.url),'utf8');
+t.ok('startup uses existing renderModeExpl once, no undefined renderExpl', !app.includes('renderExpl(') && (app.match(/enhanceSelects\(\);/g)||[]).length===1 && app.includes('renderModeExpl(); renderChain();'));
+for(const id of ['mixPanel','refPanel','sourceKind','splitBtn','matchAmount','monitorMono','releaseNote','protect']) t.ok(`one control: ${id}`, (html.match(new RegExp('id='+id+'(?=[\\s>])','g'))||[]).length===1);
+t.ok('untrusted stem names rendered as text',!stripHtml({name:'<img src=x>',channels:2},stripDefaults(),1).includes('<img'));
+const rack=renderRack(newMaster.settings,{ui:{open:{3:true}},report:{stages:{dyneq:{bands:[{name:'Harshness',thrDb:-23.4,maxGrDb:-1.23}]}}}});
+t.ok('disabled bands do not shift dynamic EQ meter labels',rack.indexOf('Harshness')>=0 && rack.indexOf('Harshness')<rack.indexOf('-23.4 dB') && rack.includes('-23.4 dB'));
+t.done();

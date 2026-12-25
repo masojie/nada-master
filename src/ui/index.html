@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang=en data-theme=light>
+<html lang=id data-theme=light>
 <head>
 <meta charset=utf-8>
 <meta name=viewport content='width=device-width,initial-scale=1'>
@@ -8,20 +8,49 @@
 </head>
 <body>
 <header class=top>
-  <div><div class=wm>Lintang Audio</div><div class=sub>Professional DSP mastering workstation · deterministic, no AI</div></div>
+  <div><div class=wm>Lintang Audio</div><div class=sub>Mix &amp; mastering lokal · Studio 1.1</div></div>
   <div class=tools>
     <div class=mkeys id=uiMode role=group aria-label="Mode tampilan"><button class="mkey on" data-v=simple aria-pressed=true><i></i>SIMPLE</button><button class=mkey data-v=advanced aria-pressed=false><i></i>ADVANCED</button></div>
     <button class="tg themebtn" id=themeBtn aria-label="Ganti tema terang atau gelap"><i></i><span id=themeTxt>TEMA: TERANG</span></button>
     <button class=tg id=layBtn aria-label="Ganti tata letak: tab atau satu halaman panjang" aria-pressed=true><i></i><span id=layTxt>LAYAR: TAB</span></button>
   </div>
-  <div class=status id=status role=status aria-live=polite><i></i><span id=statusTxt>Ready - upload a track to begin</span></div>
+  <div class=status id=status role=status aria-live=polite><i></i><span id=statusTxt>Buka satu lagu atau beberapa stem. Audio tetap di perangkat ini.</span></div>
 </header>
 <main class=page>
   <div class=colx id=colL>
-    <section class=card aria-label="Upload audio"><div class=head><span class=step>1</span><span class=ttl>Upload audio</span></div>
-      <label class=drop id=drop><input type=file id=file accept='.wav,.flac,.aif,.aiff,.mp3,audio/*'><b>Drop a file or tap to browse</b><span>WAV · FLAC · AIFF · MP3 · 44.1 to 192 kHz · mono / stereo</span></label>
-      <div class=small id=fileInfo>Your audio is processed locally in the browser and never uploaded.</div></section>
-    <section class=card aria-label="Genre preset"><div class=head><span class=step>2</span><span class=ttl>Genre preset</span></div>
+    <section class=card id=uploadPanel aria-label="Upload audio"><div class=head><span class=step>1</span><span class=ttl>Sumber audio</span></div>
+      <label class=drop id=drop><input type=file id=file accept='.wav,.flac,.aif,.aiff,.mp3,audio/*'><b>Pilih atau letakkan satu lagu</b><span>WAV · FLAC · AIFF · MP3 · 44,1–192 kHz · mono / stereo</span></label>
+      <div class="small srcbadge" id=currentFile aria-live=polite>Untuk lagu yang sudah di-mix, langsung ke Preset dan pilih Jaga mix jadi.</div>
+      <details id=srcSpecs class="desk-details hide"><summary>Info rekaman &amp; hasil ukur</summary><div class=small id=fileInfo></div></details>
+    </section>
+    <section class="card studio" id=mixPanel aria-label="Studio mixer">
+      <div class="head sp"><span class=ttl>Mixer</span><span class=cap id=mxLabel>OPSIONAL</span></div>
+      <div class=dual><button class=laBtn id=splitBtn disabled>Pisah 4 lapisan</button><button class=laBtn id=importStems>Impor stem / ZIP</button></div>
+      <input hidden id=stemFiles type=file accept='.wav,.flac,.aif,.aiff,.zip' multiple>
+      <div class=small id=mxIntro>Pisah 4 lapisan memperkirakan bass, transien, suara tengah dan sisanya. Bukan isolasi vokal. Untuk kontrol per instrumen, pilih 2–12 stem yang sejajar, dengan panjang dan sample rate sama. ZIP hanya untuk satu set WAV tanpa mix final.</div>
+      <div id=mxBox class="stackBox hide">
+        <div class=small id=mxSource></div>
+        <div class=mxStrips id=mxStrips></div>
+        <div class="stackBox mxTransport">
+          <label class=mxCtrl for=mxPos><span>Mulai dengar</span><output id=mxPosLabel for=mxPos>0:00.0</output><input id=mxPos type=range min=0 max=1 step=0.1 value=0></label>
+          <div class=dual><button class=laBtn id=mxHear>Dengar 12 dtk</button><button class=laBtn id=mxUndo>Kembalikan</button></div>
+          <div class=small id=mxState role=status></div>
+          <button class="laBtn mainAct" id=mxApply>Terapkan mix ke A</button>
+          <button class=laBtn id=mxPrint>Unduh mix A · WAV 32-bit float</button>
+        </div>
+      </div>
+      <button class="laBtn nextAct" id=toPresets disabled>Lanjut ke preset →</button>
+    </section>
+    <section class=card id=presetPanel aria-label="Genre preset"><div class=head><span class=step>2</span><span class=ttl>Genre preset</span></div>
+      <div class="studio stackBox">
+        <fieldset class=laRadio id=sourceKind><legend class=lbl>Isi rekaman</legend><div>
+          <label><input type=radio name=sourceKind value=mix checked><span>Umum</span></label>
+          <label><input type=radio name=sourceKind value=vocal><span>Ada vokal</span></label>
+          <label><input type=radio name=sourceKind value=instrumental><span>Instrumental</span></label>
+        </div></fieldset>
+        <span class=small>Pilih Ada vokal untuk mengaktifkan saran khusus vokal dan de-esser. Umum dan Instrumental tidak menebak ada penyanyi.</span>
+        <div class=laGuard><label class=chk><input type=checkbox id=protect> Jaga mix jadi · Suno</label><div class=small>Untuk rekaman yang sudah padat. Tanpa kompresi bus, multiband, saturasi, pelebaran stereo atau clipper. Limiter dijaga di 1 LU dan reduksi puncak 3 dB.</div></div>
+      </div>
       <div class=field><span class=lbl id=lblCat>Category</span><select class=sel id=cat aria-labelledby=lblCat></select></div>
       <div class=glist id=glist></div>
       <div class=field><span class=lbl id=lblVo>Voicing</span><select class=sel id=voicing aria-labelledby=lblVo></select></div>
@@ -30,28 +59,51 @@
       <div class=grid2><div class=field><span class=lbl id=lblLoud>Loudness target</span><select class=sel id=loud aria-labelledby=lblLoud></select></div>
         <div class=field><span class=lbl id=lblCeil>True-peak ceiling</span><select class=sel id=ceil aria-labelledby=lblCeil><option value=-1>-1.0 dBTP</option><option value=-1.5>-1.5 dBTP</option><option value=-2>-2.0 dBTP</option></select></div></div>
       <div class="field hide" id=customWrap><span class=lbl id=lblCus>Custom target (LUFS)</span><input class=sel type=number id=custom value=-12 min=-30 max=-6 step=0.5 aria-labelledby=lblCus></div>
-      <label class=chk><input type=checkbox id=adaptive checked> Adaptive correction (rule-based, from analysis)</label></section>
-    <section class=card aria-label="Export"><div class=head><span class=step>4</span><span class=ttl>Export</span></div>
+      <label class=chk><input type=checkbox id=adaptive checked> Adaptive correction · berdasarkan analisis</label>
+      <div id=planNote class=small role=status></div>
+    </section>
+    <section class="card studio" id=refPanel aria-label="Reference EQ">
+      <div class="head sp"><span class=ttl>Reference EQ</span><span class=cap>OPSIONAL</span></div>
+      <div class=small>Pilih 1–5 lagu sejenis untuk memandu warna suara. Audio referensi tidak dicampur dan volumenya tidak dijadikan target.</div>
+      <input hidden type=file id=refFiles accept='.wav,.flac,.aif,.aiff,.mp3' multiple>
+      <div class=dual><button class=laBtn id=refPick>Pilih referensi</button><button class=laBtn id=refUse disabled>Pakai profil</button></div>
+      <div id=refStored class=small></div>
+      <div id=refBox class="stackBox hide">
+        <div class=refNumber id=refNumbers></div><div class=small id=refName></div>
+        <label class=mxCtrl for=matchAmount><span>Kekuatan EQ</span><output id=refValue for=matchAmount>50%</output><input type=range id=matchAmount min=0 max=100 step=5 value=50></label>
+        <div class=small id=matchHelp></div>
+        <div class=dual><button class=laBtn id=refSave>Simpan profil</button><button class=laBtn id=refClear>Lepas referensi</button></div>
+      </div>
+      <div class=small id=refNotice role=status></div>
+      <button class="laBtn nextAct" id=toMaster disabled>Lanjut ke master →</button>
+    </section>
+    <section class=card id=exportPanel aria-label="Export"><div class=head><span class=step>4</span><span class=ttl>Export</span></div>
       <div class=grid2><div class=field><span class=lbl id=lblFmt>Format</span><select class=sel id=fmt aria-labelledby=lblFmt><option value=wav:24>WAV 24-bit</option><option value=wav:16>WAV 16-bit</option><option value=wav:32>WAV 32-bit float</option><option value=flac:24>FLAC 24-bit</option><option value=flac:16>FLAC 16-bit</option></select></div>
         <div class=field><span class=lbl id=lblSr>Sample rate</span><select class=sel id=sr aria-labelledby=lblSr><option value=0>Original</option><option>44100</option><option>48000</option><option>88200</option><option>96000</option></select></div></div>
       <div class=field><span class=lbl id=lblDi>Dither</span><select class=sel id=dither aria-labelledby=lblDi><option value=auto>Auto (TPDF / noise-shaped)</option><option value=tpdf>TPDF flat</option><option value=shaped>Noise-shaped (16-bit)</option><option value=none>None</option></select></div>
+      <div id=releaseNote class="small releaseNote" aria-live=polite>Render hasil MASTER sebelum ekspor.</div>
       <button class=outline id=btnExport disabled>EXPORT &amp; VERIFY</button><div id=exportOut class=expout></div></section>
   </div>
   <div class=colx id=colR>
-    <section class=card aria-label="Player"><div class="head sp"><span class=ttl>Waveform</span><div class=legs><span class=leg><i class=dot style="background:var(--rest)"></i>Original</span><span class=leg><i class=dot style="background:var(--sage)"></i>Mastered</span><span class=leg><i class=dot style="background:var(--accent)"></i>Limiter GR</span></div></div>
+    <section class=card aria-label="Player"><div class="head sp"><div class=head><span class=step>3</span><span class=ttl>Waveform</span></div><div class=legs><span class=leg><i class=dot style="background:var(--rest)"></i>Original</span><span class=leg><i class=dot style="background:var(--sage)"></i>Mastered</span><span class=leg><i class=dot style="background:var(--accent)"></i>Limiter GR</span></div></div>
       <div class=wavebox><canvas id=wave></canvas></div>
       <button class=master id=btnMaster disabled>MASTER</button>
       <div class="track ac"><div id=progBar></div></div><div class=small id=progTxt role=status></div><div class=edited id=editedTxt></div>
       <div class=xport><button class=rnd id=btnPlay disabled aria-label="Play"><svg viewBox="0 0 24 24" fill=currentColor aria-hidden=true><path id=playIco d="M7 4l13 8-13 8z"/></svg></button><button class=rnd id=btnStop disabled aria-label="Stop"><svg viewBox="0 0 24 24" fill=currentColor aria-hidden=true><rect x=6 y=6 width=12 height=12 /></svg></button><span class=time id=time>0:00.0 / 0:00.0</span>
         <label class=chk><input type=checkbox id=loop> Loop</label></div>
       <div class=abrow><div class=ab role=group aria-label="A/B"><button id=abA class=on aria-pressed=true>A · ORIGINAL</button><button id=abB disabled aria-pressed=false>B · MASTERED</button></div>
-        <label class=chk><input type=checkbox id=lmatch checked> Loudness-matched A/B</label></div>
+        <label class=chk><input type=checkbox id=lmatch checked> Loudness-matched A/B</label><label class=chk><input type=checkbox id=monitorMono> Monitor mono</label></div>
       <div class="pvrow hide" id=pvRow><label class=chk><input type=checkbox id=pvLive> Live preview</label><button class=pillbtn id=pvBtn disabled aria-pressed=false>PREVIEW</button><span class="small pvstat" id=pvStat role=status></span></div>
       <div class="small delta" id=delta></div></section>
     <section class=card aria-label="Meters"><span class=ttl>Meters</span><div class=meters id=meters></div></section>
     <section class=card aria-label="Spectrum analyzer"><div class="head sp"><span class=ttl>Spectrum analyzer</span><div class=legs><span class=leg><i class=dot style="background:var(--accent)"></i>Live</span><span class=leg><i class=dot style="background:var(--muted)"></i>Original avg</span><span class=leg><i class=dot style="background:var(--sage)"></i>Master avg</span></div></div>
       <div class=splot><canvas id=spec></canvas></div></section>
-    <section class="hide" id=advCard aria-label="Processing chain"><div class="card" style="margin-bottom:12px"><div class="head sp"><span class=ttl>Processing chain · 12 stages</span><button class=pillbtn id=btnReset>RESET TO PRESET</button></div><span class=small>Setiap kontrol langsung memengaruhi mesin. Ubah lalu tekan RE-MASTER.</span></div><div class=colx id=chain></div></section>
+    <section class="hide" id=advCard aria-label="Processing chain"><div class="card" style="margin-bottom:12px"><div class="head sp"><span class=ttl>Processing chain · 12 stages</span><button class=pillbtn id=btnReset>RESET TO PRESET</button></div><span class=small>Live Preview hanya perkiraan. Gunakan MASTER untuk mendengar semua tahap. Mengubah preset atau referensi menggantikan edit manual.</span></div><div class=colx id=chain></div></section>
+    <section class="card studio hide" id=refChartCard aria-label="Reference comparison">
+      <div class="head sp"><span class=ttl>Selisih dari referensi</span><span class=cap>dB relatif</span></div>
+      <div class=small id=refDistance></div><div id=refChart></div>
+      <div class=small>Tengah = referensi. Kiri: lebih sedikit, kanan: lebih banyak. Skala ±8 dB. Selisih spektrum bukan skor kualitas musik.</div>
+    </section>
     <section class=card aria-label="Analysis and comparison"><span class=ttl>Analysis &amp; comparison</span>
       <div class=seg id=cmpt role=tablist aria-label="Geser kanan-kiri untuk pindah panel"><button role=tab class=on aria-selected=true>Loudness</button><button role=tab aria-selected=false>Stereo &amp; spectrum</button></div>
       <div class=swipe id=cmpg><div class=pane><div class=cmp id=cmpA></div></div><div class=pane><div class=cmp id=cmpB></div></div></div></section>

@@ -3,7 +3,8 @@ import { measureLoudness, measureTruePeak, kWeightingSections, loudnessFromHops 
 import { Biquads, butterSections, lr4Sections } from './biquad.js';
 import { FFT } from './fft.js';
 import { percentileOf, powToDb } from './util.js';
-export const OCT_CENTERS = [31.5, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+import { OCT_CENTERS } from './reference.js';
+export { OCT_CENTERS };
 export const BAND_DEFS = [['sub', 20, 60], ['bass', 60, 250], ['lowMid', 250, 500], ['mid', 500, 2000], ['highMid', 2000, 4000], ['presence', 4000, 6000], ['brilliance', 6000, 12000], ['air', 12000, 20000]];
 const toDbA = (v) => (v > 1e-30 ? 20 * Math.log10(v) : -200);
 function basicStats(x) {
@@ -116,7 +117,7 @@ export function analyzeAudio(chans, fs) {
     plr: isFinite(loud.integrated) ? tp.dbtp - loud.integrated : 0, stereo, spectrum, dynamics: dyn, wave, clipRuns: channels.reduce((s, c) => s + c.clipRuns, 0) };
 }
 // deterministic, rule-based problem detection against the selected genre's tonal target (no AI)
-export function detectProblems(an, genre) {
+export function detectProblems(an, genre, sourceKind = 'mix') {
   const P = [], add = (id, sev, title, detail, fix) => P.push({ id, severity: sev, title, detail, fix });
   const t = genre.targetRel, d = an.spectrum.octaveRel.map((v, i) => v - t[i]), f1 = (v) => (v > 0 ? '+' : '') + v.toFixed(1);
   if (!isFinite(an.loudness.integrated)) { add('silent', 'critical', 'Audio is silent', 'No measurable programme loudness.', 'Check the file.'); return P; }
@@ -129,15 +130,26 @@ export function detectProblems(an, genre) {
   if (bass < -4) add('thin', 'info', 'Thin low end', '63-125 Hz ' + f1(bass) + ' dB vs target.', 'Gentle low-end weight added.');
   if (mud > 2.5) add('mud', 'warn', 'Muddy low-mids', '250-500 Hz ' + f1(mud) + ' dB vs target.', 'Broad low-mid cut.');
   if (harsh > 2.5 || an.dynamics.harshnessDb > -3) add('harsh', 'warn', 'Harsh upper mids', '2-4 kHz ' + f1(harsh) + ' dB vs target; harsh-band peaks ' + an.dynamics.harshnessDb.toFixed(1) + ' dB re full band.', 'Dynamic harshness control and corrective cut.');
-  if (an.dynamics.sibilanceDb > -4 && an.dynamics.sibilanceSpreadDb > 14) add('sibilance', 'warn', 'Excessive sibilance', '5-10 kHz bursts reach ' + an.dynamics.sibilanceDb.toFixed(1) + ' dB re full band.', 'De-esser range increased.');
-  if (an.spectrum.midPresenceDb < -15) add('presence', 'info', 'Weak vocal presence', 'Mid-channel 1-4 kHz energy ' + an.spectrum.midPresenceDb.toFixed(1) + ' dB re mid total.', 'Mid-channel clarity lift.');
+  // A quiet mid channel or a bright transient does not prove there is a singer.
+  const vocal = sourceKind === 'vocal' && an.duration >= 0.4;
+  if (an.dynamics.sibilanceDb > -4 && an.dynamics.sibilanceSpreadDb > 14) {
+    const detail = '5–10 kHz bursts reach ' + an.dynamics.sibilanceDb.toFixed(1) + ' dB re full band.';
+    if (vocal) add('sibilance', 'warn', 'Possible sibilance or bright percussion', detail, 'Check consonants and cymbals before de-essing.');
+    else add('trebleBursts', 'info', 'High-frequency transients', detail, 'Check percussion or instruments in context.');
+  }
+  const energy = an.spectrum.midPresenceDb;
+  if (Number.isFinite(energy) && energy < -15 && energy > -45) {
+    const detail = 'Mid-channel 1–4 kHz energy ' + energy.toFixed(1) + ' dB re mid total.';
+    if (vocal) add('presence', 'info', 'Low mid-channel presence (vocal mix)', detail, 'Check intelligibility. This measurement includes instruments.');
+    else add('midEnergy', 'info', 'Low mid-channel energy at 1–4 kHz', detail, 'This may be intentional. Compare with a reference.');
+  }
   if (Math.abs(an.spectrum.tiltDbPerOct - genre.tilt) > 1.6) add('tilt', 'info', an.spectrum.tiltDbPerOct > genre.tilt ? 'Bright overall balance' : 'Dark overall balance', 'Spectral tilt ' + an.spectrum.tiltDbPerOct.toFixed(2) + ' dB/oct (genre about ' + genre.tilt.toFixed(1) + ').', 'Broad tonal correction toward the genre target.');
-  for (const r of an.spectrum.resonances) if (r.excessDb > 4) add('res' + r.freq, 'info', 'Resonance near ' + r.freq + ' Hz', 'Persistent narrow peak +' + r.excessDb + ' dB (' + Math.round(r.persistence * 100) + '% of the track).', 'Narrow corrective cut.');
+  for (const r of an.spectrum.resonances) if (r.excessDb > 4) add('res' + r.freq, 'info', 'Resonance near ' + r.freq + ' Hz', 'Persistent narrow peak +' + r.excessDb + ' dB (' + Math.round(r.persistence * 100) + '% of the track).', 'Compare the peak to the melody before cutting.');
   if (an.stereo) { const s = an.stereo;
     if (Math.abs(s.balanceDb) > 1) add('balance', 'warn', 'L/R imbalance', 'Left is ' + f1(s.balanceDb) + ' dB relative to right.', 'Balance correction in the stereo stage.');
     if (s.correlation < 0.15) add('phase', s.correlation < 0 ? 'critical' : 'warn', 'Phase / mono-compatibility risk', 'Correlation ' + s.correlation.toFixed(2) + ', mono fold-down loses ' + (an.loudness.integrated - s.monoFoldI).toFixed(1) + ' dB.', 'Stereo widening disabled.');
     if (s.lowCorrelation < 0.8 && s.lowSideToMidDb > -15) add('basswide', 'warn', 'Wide / out-of-phase bass', 'Low-band correlation ' + s.lowCorrelation.toFixed(2) + '.', 'Bass mono below the crossover.'); }
-  if (an.plr < 8 || (an.loudness.lra < 2.5 && an.loudness.integrated > -11)) add('squashed', 'warn', 'Already heavily compressed', 'PLR ' + an.plr.toFixed(1) + ' dB, LRA ' + an.loudness.lra.toFixed(1) + ' LU.', 'Dynamics processing reduced; limiter kept light.');
+  if (an.plr < 8 || (an.loudness.lra < 2.5 && an.loudness.integrated > -11)) add('squashed', 'warn', 'Already heavily compressed', 'PLR ' + an.plr.toFixed(1) + ' dB, LRA ' + an.loudness.lra.toFixed(1) + ' LU.', 'Compare with Jaga mix jadi and listen for pumping.');
   if (an.loudness.integrated < -30) add('quiet', 'info', 'Very quiet source', 'Integrated ' + an.loudness.integrated.toFixed(1) + ' LUFS.', 'Gain staging normalises the level before processing.');
   return P;
 }

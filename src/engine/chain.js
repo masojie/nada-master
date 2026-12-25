@@ -44,9 +44,29 @@ export function renderMaster(input, S, an, onProgress = () => {}) {
     const L = integratedLufs(work, fs); return { gDb, L, loss: Lp + gDb - L, clip, lim, marginDb };
   };
   let r, capped = false; const hist = [];
+  const guarded = S.meta?.protect && S.clip.bypass && S.loud.preserveDynamics && !S.lim.bypass && !S.loud.bypass && Number.isFinite(Lp);
   if (!isFinite(Lp)) { r = runAt(0); rep.notes.push('Silent input: loudness stage skipped.'); }
   else if (S.loud.bypass) r = runAt(S.lim.driveDb || 0);
   else if (S.lim.bypass) { const tp = measureTruePeak(P, fs, 0, scratch).dbtp; let g = target - Lp; if (g > S.lim.ceilingDb - tp) { g = S.lim.ceilingDb - tp; capped = true; } r = runAt(g); }
+  else if (guarded) {
+    // A sparse drum transient can be crushed even if the average loss is small.
+    // Search from a known clean lower bound and enforce BOTH constraints.
+    const wanted = target - Lp, clean = S.lim.ceilingDb - 0.04 - measureTruePeak(P, fs, 0, scratch).dbtp;
+    let lo = Math.min(clean, wanted), hi = Math.min(wanted + maxLoss, clean + 3);
+    if (maxLoss === 0) hi = lo;
+    let g = Math.min(wanted, hi);
+    const acceptable = (a) => a.loss <= maxLoss + 1e-6 && a.lim.maxGrDb >= -3 && a.L <= target + 0.08;
+    for (let pass = 0; pass < 7; pass++) {
+      r = runAt(g); hist.push(r);
+      if (acceptable(r)) {
+        lo = g;
+        if (target - r.L <= 0.08 || hi - lo < 0.025) break;
+        g = Math.min(hi, g + target - r.L);
+      } else { hi = g; g = (lo + hi) / 2; }
+    }
+    if (!acceptable(r)) { r = runAt(lo); hist.push(r); }
+    capped = r.L < target - 0.1;
+  }
   else {
     r = runAt(target - Lp); hist.push(r);
     for (let it = 0; it < 6; it++) {
@@ -61,11 +81,16 @@ export function renderMaster(input, S, an, onProgress = () => {}) {
   }
   let tp = measureTruePeak(work, fs, 0, scratch).dbtp, tries = 0;
   while (!S.lim.bypass && tp > S.lim.ceilingDb + 0.005 && tries < 3) { r = runAt(r.gDb, r.marginDb + (tp - S.lim.ceilingDb) + 0.02); tp = measureTruePeak(work, fs, 0, scratch).dbtp; tries++; }
+  if (guarded && (r.loss > maxLoss + 1e-6 || r.lim.maxGrDb < -3 || tp > S.lim.ceilingDb + 0.005)) {
+    const clean = S.lim.ceilingDb - 0.05 - measureTruePeak(P, fs, 0, scratch).dbtp;
+    r = runAt(Math.min(clean, target - Lp)); capped = r.L < target - 0.1;
+  }
   if (S.lim.trimDb) applyGain(work, dbToLin(Math.min(0, S.lim.trimDb)));
   rep.stages.clip = r.clip || { bypassed: true }; rep.stages.lim = r.lim ? { ...r.lim, grSeries: undefined } : { bypassed: true }; rep.grSeries = r.lim ? r.lim.grSeries : null; rep.timings.loud = Date.now() - t0;
   const fin = integratedLufs(work, fs);
   rep.loudness = { target, preLimiterLufs: +Lp.toFixed(2), gainDb: +r.gDb.toFixed(2), finalLufs: +fin.toFixed(2), limitingLu: +r.loss.toFixed(2), capped, maxLimitLu: maxLoss, iterations: hist.length };
-  if (capped && fin < target - 0.3) rep.notes.push(`Target ${target} LUFS needs more than ${maxLoss} LU of limiting; stopped at ${fin.toFixed(1)} LUFS to preserve dynamics.`);
+  if (guarded && capped) rep.notes.push(`Jaga mix jadi: stopped at ${fin.toFixed(1)} LUFS to respect ${maxLoss} LU and 3 dB peak reduction limits.`);
+  else if (capped && fin < target - 0.3) rep.notes.push(`Target ${target} LUFS needs more than ${maxLoss} LU of limiting; stopped at ${fin.toFixed(1)} LUFS to preserve dynamics.`);
   onProgress({ id: 'analysis', label: 'Analysing master' }); const t1 = Date.now(); const man = analyzeAudio(work, fs); rep.timings.analysis = Date.now() - t1;
   return { chans: work, fs, report: rep, analysis: man };
 }
