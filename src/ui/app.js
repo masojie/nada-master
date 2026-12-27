@@ -104,9 +104,11 @@ H.plan = (m) => {
     (cfg.meta.protect ? ' · Jaga mix jadi aktif, menggantikan setelan dasar gaya di atas.' : '');
 };
 function noteStale() {
+  const wasStale = S.stale;
   S.stale = !!(S.bufB && S.rendered && S.settings && JSON.stringify(S.settings) !== JSON.stringify(S.rendered));
   buttons(); studio.sync();
   if (S.stale && !S.busy) status('B masih render lama. Tekan RE-MASTER untuk menerapkan setelan baru.', 'warn');
+  else if (wasStale && !S.stale && !S.busy) status('Setelan sama lagi dengan render B. Tidak perlu RE-MASTER.', 'ok');
 }
 $('uiMode').onclick = (e) => { const t = e.target.closest('[data-v]'); if (!t) return; [...$('uiMode').children].forEach((b) => { b.classList.toggle('on', b === t); b.setAttribute('aria-pressed', b === t); }); $('advCard').classList.toggle('hide', t.dataset.v !== 'advanced'); $('pvRow').classList.toggle('hide', t.dataset.v !== 'advanced' || location.protocol === 'file:'); if (t.dataset.v !== 'advanced' && (PV.live || PV.once)) pvOff(); };
 // ---------- file loading ----------
