@@ -137,7 +137,7 @@ function uComp(c) {
 // 05 Multiband
 function uMb(c) {
   const s = c.s, m = s.mb, names = ['LOW', 'LO-MID', 'HI-MID', 'HIGH'], sl = cl(c.ui.mbSel, 0, 3), xo = m.xover, xs = [14, PX(lg(xo[0])), PX(lg(xo[1])), PX(lg(xo[2])), 268], r = rep(c, 'mb'), auto = m.autoThr !== false;
-  let rects = ''; names.forEach((nm, i) => { const on = m.bands[i].on, x = xs[i] + (i ? 1 : 0), w = xs[i + 1] - xs[i] - (i ? 1 : 0) - (i < 3 ? 1.5 : 0), rb = on && r && r.bands ? r.bands.find((item) => item.name === b.name) : null, gr = rb && isFinite(rb.maxGrDb) ? Math.abs(rb.maxGrDb) : 0;
+  let rects = ''; names.forEach((nm, i) => { const on = m.bands[i].on, x = xs[i] + (i ? 1 : 0), w = xs[i + 1] - xs[i] - (i ? 1 : 0) - (i < 3 ? 1.5 : 0), rb = on && r && r.bands ? r.bands[i] : null, gr = rb && isFinite(rb.maxGrDb) ? Math.abs(rb.maxGrDb) : 0;
     rects += R(x, 30, w, 54, i === sl ? 'text' : 'soft', on ? 0.95 : 0.3) + (on && gr > 0 ? R(x, 8, w, Math.min(22, gr * 10), 'accent', 0.9) : ''); });
   const fx = (k) => (k >= 1000 ? k / 1000 + 'k' : String(k)), b = 'mb.bands.' + sl;
   const shapes = rects + L(14, 84, 268, 84, { c: 'line' }) + xs.slice(1, 4).map((x) => L(x, 8, x, 84, { c: 'line', dash: '2 3' })).join('');
