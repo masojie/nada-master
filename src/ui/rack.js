@@ -30,7 +30,7 @@ const stepBtns = (o, v) => ['-1', '1'].map((d) => '<button data-p="' + o.p + '" 
 // knob: o = { p: path setting, label, min, max, st (langkah) | mul (pengali), k: jenis format, dim: dibuat redup tapi tetap bisa, dis: mati }
 function knob(s, o) {
   const v = getPath(s, o.p), fr = o.log ? lg(v) : (v - o.min) / (o.max - o.min);
-  return '<div class="kn' + (o.dis ? ' dim' : '') + '"' + (o.title ? ' title="' + esc(o.title) + '"' : '') + '><span class=cap>' + esc(o.label) + '</span>' + knobSvg(fr) + '<span class=kv data-rd="' + o.p + '" data-k=' + o.k + '>' + fmt(o.k, v) + '</span><div class=stp>' + stepBtns(o, v) + '</div></div>';
+  return '<div class="kn' + (o.dis ? ' dim' : '') + '"' + (o.title ? ' title="' + esc(o.title) + '"' : '') + '><span class=cap>' + esc(o.label) + '</span>' + knobSvg(fr) + '<span class=kv data-rd="' + o.p + '" data-k=' + o.k + '>' + (o.p === 'stereo.bassMonoHz' && !v ? 'Off' : fmt(o.k, v)) + '</span><div class=stp>' + stepBtns(o, v) + '</div></div>';
 }
 function fader(s, o) {
   const v = getPath(s, o.p);
@@ -70,7 +70,7 @@ function uPre(c) {
   const texts = T(14, 18, 'IN ' + (ok ? inL.toFixed(1) : '—') + ' LUFS', { size: 12, w: 600 }) + T(268, 18, 'GAIN ' + (ok ? dbF(gain) : '—'), { a: 'end', size: 12, w: 600, c: 'accent' }) + T(14, 72, 'OUT ' + (ok ? after.toFixed(1) : '—') + ' LUFS', { c: 'muted' }) + T(268, 72, 'REF ' + p.refLufs, { a: 'end', c: 'muted' }) + T(14, 96, '-30', { c: 'muted' }) + T(268, 96, '0 dBFS', { a: 'end', c: 'muted' });
   return unit(c, 1, 'pre', 'Pre-processing', 'LA-01 PRE', lcd('Level input dan gain pre-processing', shapes, texts)
     + knobsGrid([knob(s, { p: 'pre.inputGainDb', label: 'INPUT', min: -12, max: 12, st: 0.5, k: 'db' }), knob(s, { p: 'pre.refLufs', label: 'REF LUFS', min: -30, max: -6, st: 1, k: 'plain', dis: !p.autoHeadroom }), knob(s, { p: 'pre.rumbleHz', label: 'RUMBLE', min: 10, max: 60, st: 1, k: 'hz', dis: !p.rumble })])
-    + group('RUMBLE SLOPE', opts(s, 'pre.rumbleSlope', [['12 dB', 12], ['24 dB', 24]]))
+    + group('RUMBLE SLOPE', opts(s, 'pre.rumbleSlope', [['12 dB', 12], ['24 dB', 24]]).replaceAll('<button ', p.rumble ? '<button ' : '<button disabled '))
     + '<div class=tgs>' + tog(s, 'pre.autoHeadroom', 'AUTO HEADROOM') + tog(s, 'pre.dcRemove', 'DC REMOVE') + tog(s, 'pre.rumble', 'RUMBLE HPF') + '</div>');
 }
 // 02 Corrective EQ (panel plugin)
@@ -82,13 +82,17 @@ function stage(c, n, k, title, inner) {
 }
 function uEq(c) {
   const s = c.s, e = s.eq, bands = e.bands, fs = c.fs, i = cl(c.ui.eqSel, 0, Math.max(0, bands.length - 1)), b = bands[i];
-  const X = (f) => 15 + lg(f) * 320, Y = (g) => 75 - cl(g, -12, 12) * 5.5, secs = eqSections(bands, fs).mid;
+  const X = (f) => 15 + lg(f) * 320, Y = (g) => 75 - cl(g, -12, 12) * 5.5, sides = eqSections(bands, fs), secs = sides.mid;
   let line = '', fill = '';
   for (let j = 0; j <= 64; j++) { const f = 20 * Math.pow(1000, j / 64), g = e.bypass || !secs.length ? 0 : sectionsMagDb(secs, Math.min(f, fs * 0.45), fs), seg = (j ? 'L' : 'M') + X(f).toFixed(1) + ' ' + Y(isFinite(g) ? g : 0).toFixed(1) + ' '; line += seg; fill += seg; }
   fill += 'L335 75 L15 75 Z';
+  // Kurva SIDE digambar putus-putus bila berbeda dari MID (ada band MID atau SIDE yang aktif)
+  let sideLine = '';
+  if (!e.bypass && bands.some((q) => q.on && (q.ch === 'side' || q.ch === 'mid'))) for (let j = 0; j <= 64; j++) { const f = 20 * Math.pow(1000, j / 64), g = sides.side.length ? sectionsMagDb(sides.side, Math.min(f, fs * 0.45), fs) : 0; sideLine += (j ? 'L' : 'M') + X(f).toFixed(1) + ' ' + Y(isFinite(g) ? g : 0).toFixed(1) + ' '; }
   const tx = (x, y, t) => '<text x=' + x + ' y=' + y + ' font-size=8 class=lt style="fill:var(--muted)">' + t + '</text>', ln = (x1, y1, x2, y2, dash) => '<line x1=' + x1 + ' y1=' + y1 + ' x2=' + x2 + ' y2=' + y2 + ' style="stroke:var(--' + (dash ? 'soft' : 'muted') + ');stroke-width:1' + (dash ? ';stroke-dasharray:2 4' : '') + '"/>';
   const svg = '<svg class=eqsvg viewBox="0 0 350 150" role=img aria-label="Kurva respons EQ">' + ln(15, 75, 335, 75) + ln(15, 42, 335, 42, 1) + ln(15, 108, 335, 108, 1) + ln(90, 10, 90, 140, 1) + ln(196, 10, 196, 140, 1) + ln(303, 10, 303, 140, 1) + tx(92, 146, '100') + tx(198, 146, '1k') + tx(305, 146, '10k') + tx(17, 40, '+6') + tx(17, 106, '-6')
     + '<path d="' + fill + '" style="fill:var(--accent);fill-opacity:.16;stroke:none"/><path d="' + line + '" style="fill:none;stroke:var(--text);stroke-width:2;stroke-linejoin:round"/>'
+    + (sideLine ? '<path class=eqside d="' + sideLine + '" style="fill:none;stroke:var(--accent);stroke-width:1.5;stroke-dasharray:5 4"/>' + tx(268, 12, 'putus-putus = SIDE') : '')
     + bands.map((q, j) => '<circle cx=' + X(q.f).toFixed(1) + ' cy=' + Y(q.type === 'bell' || q.type === 'lowshelf' || q.type === 'highshelf' ? q.g : 0).toFixed(1) + ' r=' + (j === i ? 7 : 5) + ' style="fill:var(' + (j === i ? '--accent' : '--panel') + ');stroke:var(--text);stroke-width:1.5;opacity:' + (q.on ? 1 : 0.4) + '"/>').join('') + '</svg>';
   const tabs = bands.map((q, j) => '<button data-ui=eqSel data-v=' + j + ' class="' + (j === i ? 'on ' : '') + (q.on ? '' : 'byp') + '" aria-label="Band ' + (j + 1) + ' ' + q.type + (q.auto ? (q.reference ? ' referensi' : ' otomatis') : '') + '" title="' + (q.auto ? (q.reference ? 'Reference EQ' : 'Dibuat otomatis oleh Adaptive correction') : 'Band ' + (j + 1)) + '">' + (j + 1) + (q.auto ? (q.reference ? '<sup>R</sup>' : '<sup>A</sup>') : '') + '</button>').join('') + '<button data-add=eq.bands aria-label="Tambah band EQ">+</button>';
   let ctl = '';
@@ -127,7 +131,7 @@ function uComp(c) {
   const texts = T(20, 17, 'OUT', { c: 'muted' }) + T(268, 96, 'IN dB', { a: 'end', c: 'muted' }) + (isFinite(thr) ? T(tx + (tx > 200 ? -4 : 4), 20, 'THR ' + thr.toFixed(0), { c: 'accent', a: tx > 200 ? 'end' : 'start' }) : T(268, 20, 'THR AUTO (setelah render)', { c: 'accent', a: 'end' }));
   void t0;
   return unit(c, 4, 'comp', 'Bus compression', 'LA-04 BUS COMP', lcd('Kurva transfer kompresor bus', shapes, texts)
-    + knobsGrid([auto ? knob(s, { p: 'comp.thrOffsetDb', label: 'THR OFFSET', min: -12, max: 0, st: 0.5, k: 'db' }) : knob(s, { p: 'comp.thrDb', label: 'THRESH', min: -60, max: 0, st: 1, k: 'db0' }),
+    + knobsGrid([auto ? knob(s, { p: 'comp.thrOffsetDb', label: 'THR OFFSET', min: -18, max: 0, st: 0.5, k: 'db' }) : knob(s, { p: 'comp.thrDb', label: 'THRESH', min: -60, max: 0, st: 1, k: 'db0' }),
       knob(s, { p: 'comp.ratio', label: 'RATIO', min: 1, max: 10, st: 0.1, k: 'x' }), knob(s, { p: 'comp.attackMs', label: 'ATTACK', min: 1, max: 100, st: 1, k: 'ms' }), knob(s, { p: 'comp.releaseMs', label: 'RELEASE', min: 10, max: 1000, st: 10, k: 'ms' }),
       knob(s, { p: 'comp.kneeDb', label: 'KNEE', min: 0, max: 12, st: 1, k: 'dbn' }), knob(s, { p: 'comp.makeupDb', label: 'MAKEUP', min: 0, max: 12, st: 0.5, k: 'db' })])
     + '<div style="display:flex;flex-direction:column;gap:2px">' + fader(s, { p: 'comp.mix', label: 'MIX', min: 0, max: 100, st: 1, k: 'pct' }) + fader(s, { p: 'comp.scHpfHz', label: 'SC HPF', min: 20, max: 300, st: 5, k: 'hz' }) + '</div>'
@@ -180,7 +184,7 @@ function uStereo(c) {
   const shapes = L(141, 6, 141, 86, { c: 'line' }) + L(60, 46, 222, 46, { c: 'line' }) + L(14, 94, 268, 94) + P(ell, { fill: 'accent', fo: 0.18, sw: 1.5 }) + (isFinite(corr) ? R(141, 88, 127 * cl(corr, 0, 1), 6, 'accent') : '');
   const texts = T(141, 12, 'M', { a: 'mid', c: 'muted' }) + T(66, 44, 'L', { c: 'muted' }) + T(212, 44, 'R', { c: 'muted' }) + T(14, 17, 'WIDTH ' + w + '%', { size: 12, w: 600 }) + T(268, 17, 'CORR ' + (isFinite(corr) ? (corr > 0 ? '+' : '') + corr.toFixed(2) : '—'), { a: 'end', size: 12, w: 600, c: 'accent' });
   return unit(c, 7, 'stereo', 'Stereo image', 'LA-07 IMAGER', lcd('Elips lebar stereo dan korelasi', shapes, texts)
-    + knobsGrid([knob(s, { p: 'stereo.width', label: 'WIDTH', min: 0, max: 200, st: 5, k: 'pct' }), knob(s, { p: 'stereo.bassMonoHz', label: 'BASS MONO', min: 20, max: 300, st: 5, k: 'hz' }), knob(s, { p: 'stereo.monoAmount', label: 'MONO AMT', min: 0, max: 100, st: 5, k: 'pct', dis: !(p.bassMonoHz > 0) })])
+    + knobsGrid([knob(s, { p: 'stereo.width', label: 'WIDTH', min: 0, max: 200, st: 5, k: 'pct' }), knob(s, { p: 'stereo.bassMonoHz', label: 'BASS MONO', min: 0, max: 300, st: 5, k: 'hz' }), knob(s, { p: 'stereo.monoAmount', label: 'MONO AMT', min: 0, max: 100, st: 5, k: 'pct', dis: !(p.bassMonoHz > 0) })])
     + '<div style="display:flex;flex-direction:column;gap:2px">' + fader(s, { p: 'stereo.widthHz', label: 'WIDTH ABOVE', min: 50, max: 1000, st: 10, k: 'hz' }) + fader(s, { p: 'stereo.balanceDb', label: 'BALANCE', min: -6, max: 6, st: 0.5, k: 'db' }) + fader(s, { p: 'stereo.midDb', label: 'MID', min: -6, max: 6, st: 0.5, k: 'db' }) + fader(s, { p: 'stereo.sideDb', label: 'SIDE', min: -6, max: 6, st: 0.5, k: 'db' }) + '</div>');
 }
 // 08 Tonal

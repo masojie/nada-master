@@ -414,6 +414,7 @@ $('chain').addEventListener('click', (e) => {
   if (d.open) { const n = +d.open, cur = S.ui.open[n] === undefined ? false : S.ui.open[n]; S.ui.open[n] = !cur; renderChain(); refocus('[data-open="' + n + '"]'); return; }
   if (d.ui) { S.ui[d.ui] = +d.v; renderChain(); refocus('[data-ui="' + d.ui + '"][data-v="' + d.v + '"]'); return; }
   if (d.p && d.d) { const cur = getPath(S.settings, d.p), st = +d.st || 1, step = +d.d; let v = d.mul ? (step > 0 ? cur * +d.mul : cur / +d.mul) : cur + step * st; v = d.mul ? Math.round(v * 100) / 100 : Math.round(v * 1e4) / 1e4;
+    if (d.p === 'stereo.bassMonoHz' && v > 0 && v < 20) v = step > 0 ? 20 : 0; // 0 = mati, lalu mulai 20 Hz
     v = fit(t, v); if (v == null) return; applyValue(d.p, v); renderChain(); refocus('[data-p="' + d.p + '"][data-d="' + d.d + '"]'); return; }
   if (d.tog) { applyValue(d.tog, !getPath(S.settings, d.tog)); renderChain(); refocus('[data-tog="' + d.tog + '"]'); return; }
   if (d.set) { const v = d.t === 'number' ? +d.v : d.v; applyValue(d.set, v); renderChain(); refocus('[data-set="' + d.set + '"][data-v="' + d.v + '"]'); return; }
