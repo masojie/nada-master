@@ -36,7 +36,7 @@ function plotBar(v, cls) {
   return `<i class="${cls}" style="left:${v < 0 ? 50 - w : 50}%;width:${w}%"></i>`;
 }
 export function installStudio(api) {
-  const { S, H, worker, onPreset, busy, status, progress, buttons, fail, postFile, stopPlay, context, makeBuffer, setTab, fmtTime } = api;
+  const { S, H, worker, onPreset, busy, status, progress, buttons, fail, postFile, stopPlay, context, output, makeBuffer, setTab, fmtTime } = api;
   let mix = null, controls = [], hear = null, outGain = null, batch = null, reference = null, refName = '';
   const key = () => 'lintang-profile-1:' + S.genre;
   const saved = () => {
@@ -227,7 +227,7 @@ export function installStudio(api) {
     try {
       const ac = context(), b = makeBuffer(m.pcm, m.fs), gain = ac.createGain(), node = ac.createBufferSource(), start = ac.currentTime + 0.04;
       const edge = Math.min(0.008, b.duration / 3);
-      node.buffer = b; node.connect(gain); gain.connect(ac.destination);
+      node.buffer = b; node.connect(gain); gain.connect(output());
       gain.gain.setValueAtTime(0, start); gain.gain.linearRampToValueAtTime(1, start + edge);
       gain.gain.setValueAtTime(1, start + b.duration - edge); gain.gain.linearRampToValueAtTime(0, start + b.duration);
       hear = node; outGain = gain; node.onended = () => { if (hear === node) stopHear(); };
