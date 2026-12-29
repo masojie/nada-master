@@ -4,7 +4,7 @@ import path from 'path';
 import { suite } from './lib/harness.mjs';
 import { ROOT } from './lib/build.mjs';
 import { sectionsMagDb } from '../src/engine/biquad.js';
-import { parseAutoEq, monitorDesign, monitorRoute } from '../src/ui/monitor.js';
+import { parseAutoEq, parseMonitorFile, monitorDesign, monitorRoute } from '../src/ui/monitor.js';
 
 const t = suite('monitor'), fsr = 48000;
 const txt = 'Preamp: -6.4 dB\r\nFilter 1: ON LSC Fc 105 Hz Gain 6.0 dB Q 0.70\r\nFilter 2: ON PK Fc 3000 Hz Gain -4.0 dB Q 2.00\r\nFilter 3: OFF PK Fc 500 Hz Gain 9 dB Q 1\r\nFilter 4: ON HSC Fc 10000 Hz Gain -2.0 dB Q 0.70\r\n';
@@ -22,6 +22,21 @@ t.ok('preamp file dipakai', d.preampDb === -6.4);
 const noPre = monitorDesign({ preampDb: 0, filters: p.filters }, fsr);
 let top = -99; for (let f = 20; f < 20000; f *= 1.01) top = Math.max(top, sectionsMagDb(noPre.sections, f, fsr) + noPre.preampDb);
 t.atMost('tanpa preamp pun puncak respons tidak lewat 0 dB', top, 0.05, ' dB');
+
+const freqs = [20, 25, 31, 38, 47, 59, 73, 90, 112, 139, 173, 214, 266, 330, 409, 508, 630, 782, 970, 1203, 1493, 1852, 2298, 2851, 3537, 4388, 5444, 6753, 8379, 10395, 12896, 16000];
+const curve = (f) => (f < 200 ? -3.8 : f < 2000 ? -3.8 + 3.8 * Math.log(f / 200) / Math.log(10) : f < 8000 ? 0.4 : 0.4 - 2.7 * Math.log2(f / 8000));
+const preset = (extra) => JSON.stringify([Object.assign({ name: 'Contoh Monitor', preamp: 4.6, parametric: false, bands: [{ type: 0, frequency: 90, gain: 0 }, { type: 1, frequency: 10000, gain: 0 }, ...freqs.map((f) => ({ type: 2, frequency: f, q: 0, gain: curve(f) }))] }, extra)]);
+const pa = parseMonitorFile(preset());
+t.ok('preset Poweramp terbaca: 32 titik, nama, preamp', pa.points.length === 32 && pa.name === 'Contoh Monitor' && pa.preampDb === 4.6);
+for (const sr of [44100, 48000]) {
+  const g = monitorDesign(pa, sr);
+  t.atMost(sr + ': respons pas di semua titik', Math.max(...freqs.map((f) => Math.abs(sectionsMagDb(g.sections, f, sr) - curve(f)))), 0.25, ' dB');
+  t.atMost(sr + ': antar titik juga mendekati', Math.max(...freqs.slice(1).map((f, i) => { const m = Math.sqrt(f * freqs[i]); return Math.abs(sectionsMagDb(g.sections, m, sr) - (curve(f) + curve(freqs[i])) / 2); })), 0.8, ' dB');
+  t.ok(sr + ': preamp positif dipangkas supaya tidak clip', g.preampDb < 0);
+}
+t.throws('preset parametrik ditolak', () => parseMonitorFile(preset({ parametric: true })));
+t.throws('JSON lain ditolak', () => parseMonitorFile('{"a":1}'));
+t.ok('AutoEq tetap terbaca lewat pintu yang sama', parseMonitorFile(txt).filters.length === 3);
 
 const node = (name) => ({ name, to: [], gain: { value: 1 }, connect(x) { this.to.push(x); }, disconnect() { this.to = []; } });
 const ac = { sampleRate: fsr, destination: node('out'), createGain: () => node('gain'), createIIRFilter: () => node('iir') };
