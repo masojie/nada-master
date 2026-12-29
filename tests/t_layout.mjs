@@ -15,4 +15,6 @@ const wide = Number((app.match(/scroll: 'width=(\d+)'/) || [])[1]), brk = Number
 t.ok('desktop di layar besar tetap dua kolom mulai batas semula', brk === 1000);
 t.ok('desktop di HP: viewport lebih sempit tapi dipaksa dua kolom', wide >= 600 && wide < brk && /html\.desk-on-phone \.page\{grid-template-columns:repeat\(2,/.test(css));
 t.ok('mode HP mengembalikan viewport semula', app.includes("tab: 'width=device-width,initial-scale=1'") && html.includes("content='width=device-width,initial-scale=1'"));
+const th = (head.match(/<button[^>]*id=themeBtn[^>]*>[\s\S]*?<\/button>/) || [''])[0];
+t.ok('tema juga tombol ikon di header', /aria-label="/.test(th) && th.includes('class=ic-moon') && th.includes('class=ic-sun') && !app.includes('themeTxt'));
 t.done();
