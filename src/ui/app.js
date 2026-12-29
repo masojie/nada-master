@@ -480,8 +480,9 @@ function enhanceSelects() {
 try { const th = localStorage.getItem('lintang-theme'); if (th === 'dark' || th === 'light') root.setAttribute('data-theme', th); } catch (e) {}
 setTheme(root.getAttribute('data-theme') || 'light', false);
 // ---------- tata letak: HP ('tab': 5 bagian + bar bawah) atau DESKTOP ('scroll': semua di satu halaman, dua kolom) ----------
-// Di layar kecil, mode desktop melebarkan viewport ke 1024 px supaya aturan dua kolom (min-width:1000px) berlaku; halaman bisa di-zoom.
-const VIEWPORT = { tab: 'width=device-width,initial-scale=1', scroll: 'width=1024' };
+// Di layar kecil, mode desktop memakai viewport 700 px dengan dua kolom (html.desk-on-phone di styles.css); halaman bisa di-zoom.
+// Export dipindah ke bawah Master (kolom kanan) supaya alurnya 1-2 di kiri, 3-4 di kanan.
+const VIEWPORT = { tab: 'width=device-width,initial-scale=1', scroll: 'width=700' };
 const TAB_OF = { 'Studio mixer': 'upload', 'Reference EQ': 'preset', 'Reference comparison': 'analisis', 'Upload audio': 'upload', 'Genre preset': 'preset', 'Processing chain': 'master', 'Master': 'master', 'Player': 'master', 'Meters': 'analisis', 'Spectrum analyzer': 'analisis', 'Analysis and comparison': 'analisis', 'Detected issues': 'analisis', 'Diagnosis': 'analisis', 'Quality control': 'analisis', 'Export': 'export' };
 document.querySelectorAll('main.page section[aria-label]').forEach((el) => { const t = TAB_OF[el.getAttribute('aria-label')]; if (t) el.dataset.tab = t; });
 let curTab = 'upload';
@@ -490,6 +491,8 @@ function setLayout(m, save) {
   const tab = m === 'tab', phone = Math.min(screen.width, screen.height) < 700, label = tab ? 'Ganti ke tampilan desktop' : 'Ganti ke tampilan HP';
   document.querySelector('meta[name=viewport]').setAttribute('content', phone ? VIEWPORT[m] : VIEWPORT.tab);
   root.classList.toggle('desk-on-phone', phone && !tab);
+  const ex = $('exportPanel');
+  if (phone && !tab) $('colR').querySelector('[aria-label=Player]').after(ex); else $('colL').append(ex);
   document.body.classList.toggle('laytab', tab); $('layBtn').setAttribute('aria-label', label); $('layBtn').title = label;
   if (save) { try { localStorage.setItem('lintang-layout', m); } catch (e) {} } setTab(curTab);
 }
