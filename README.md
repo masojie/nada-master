@@ -139,3 +139,7 @@ Semua tes memakai sinyal sintetis yang deterministik, jadi tidak butuh file audi
 - Waktu render naik seiring panjang lagu dan kekuatan perangkat.
 - Ada PWA, dan versi satu berkas lewat `node tools/portable.mjs` setelah build. Pemisahan empat lapisan bukan isolasi vokal asli.
 - Proyek tanpa lisensi yang dinyatakan di repo ini. Tambahkan file LICENSE kalau ingin dibagikan ulang.
+
+## Koreksi headphone (hanya untuk didengar)
+
+Di kartu Waveform, tombol IMPOR EQ menerima file `ParametricEQ.txt` dari [AutoEq](https://autoeq.app) sesuai tipe headphone, atau preset mode grafik `.json` dari Poweramp Equalizer. Koreksi hanya berlaku pada suara yang diputar di aplikasi; hasil MASTER dan EXPORT tidak berubah. Matikan equalizer bawaan HP saat memakainya agar tidak terkoreksi dua kali.

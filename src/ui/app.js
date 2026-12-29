@@ -11,6 +11,7 @@ import { buildParams } from '../preview/preview-params.js';
 import { previewOpts } from '../preview/preview-opts.js';
 import { installStudio } from './studio.js';
 import { releaseState, releaseReport } from './release.js';
+import { parseMonitorFile, monitorRoute } from './monitor.js';
 let studio = null;
 const $ = (id) => document.getElementById(id);
 // Never export a stale render. Correlate fast-changing preset requests with the right response.
@@ -211,9 +212,31 @@ let ac = null, gA, gB, monitor, ana, anL, anR, srcA = null, srcB = null, t0 = 0,
 function ensureAC() {
   if (ac) return; ac = new (window.AudioContext || window.webkitAudioContext)(); gA = ac.createGain(); gB = ac.createGain(); const mix = ac.createGain(); gA.connect(mix); gB.connect(mix);
   ana = ac.createAnalyser(); ana.fftSize = 8192; ana.smoothingTimeConstant = 0.78; mix.connect(ana); monitor = ac.createGain(); monitor.channelCountMode = 'explicit'; monitor.channelCount = $('monitorMono').checked ? 1 : 2;
-  ana.connect(monitor); monitor.connect(ac.destination);
+  ana.connect(monitor); monOut = ac.createGain(); monitor.connect(monOut); monApply();
   const sp = ac.createChannelSplitter(2); mix.connect(sp); anL = ac.createAnalyser(); anR = ac.createAnalyser(); anL.fftSize = 2048; anR.fftSize = 2048; sp.connect(anL, 0); sp.connect(anR, 1);
 }
+// ---------- koreksi headphone: hanya jalur dengar, setelah semua meter ----------
+const MON = { name: '', profile: null, on: false, err: '' };
+let monOut = null, monNodes = [];
+function monApply() { if (monOut) monNodes = monitorRoute(ac, monOut, monNodes, MON.on ? MON.profile : null); monUi(); }
+function monUi() {
+  $('monOn').disabled = !MON.profile; $('monOn').checked = MON.on && !!MON.profile;
+  $('monStat').textContent = MON.err ? MON.err : !MON.profile ? 'Impor ParametricEQ.txt (AutoEq) atau preset .json Poweramp.'
+    : MON.on ? 'Koreksi aktif: ' + MON.name + '. Matikan equalizer HP. Export tidak berubah.' : 'Koreksi mati: ' + MON.name;
+}
+function monSave(text) { try { if (text != null) localStorage.setItem('lintang-monitor-eq', JSON.stringify({ name: MON.name, text })); localStorage.setItem('lintang-monitor-on', MON.on ? '1' : '0'); } catch (e) {} }
+$('monPick').onclick = () => $('monFile').click();
+$('monFile').onchange = async () => {
+  const f = $('monFile').files[0]; $('monFile').value = ''; if (!f) return;
+  try {
+    if (f.size > 65536) throw new Error('File terlalu besar untuk preset EQ.');
+    const text = await f.text(); MON.profile = parseMonitorFile(text); MON.name = MON.profile.name || f.name.replace(/\.(txt|json)$/i, '').replace(/\s*ParametricEQ$/i, '') || f.name; MON.on = true; MON.err = ''; monSave(text);
+  } catch (e) { MON.err = 'Gagal impor: ' + ((e && e.message) || e); }
+  monApply();
+};
+$('monOn').onchange = () => { MON.on = $('monOn').checked; MON.err = ''; monSave(); monApply(); };
+try { const saved = JSON.parse(localStorage.getItem('lintang-monitor-eq')); if (saved) { MON.profile = parseMonitorFile(saved.text); MON.name = String(saved.name); MON.on = localStorage.getItem('lintang-monitor-on') === '1'; } } catch (e) {}
+monUi();
 function setPlayIcon(on) { pvUi(); $('playIco').setAttribute('d', on ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4l13 8-13 8z'); $('btnPlay').setAttribute('aria-label', on ? 'Pause' : 'Play'); }
 const dur = () => (S.bufA ? S.bufA.duration : 0);
 function pos() { if (!S.playing || !ac) return off; let p = ac.currentTime - t0; if ($('loop').checked && dur() > 0) p = p % dur(); return Math.max(0, Math.min(p, dur())); }
@@ -466,7 +489,7 @@ $('tabbar').addEventListener('click', (e) => { const b = e.target.closest('[data
 $('layBtn').onclick = () => setLayout(document.body.classList.contains('laytab') ? 'scroll' : 'tab', true);
 let lay = 'tab'; try { lay = localStorage.getItem('lintang-layout') || 'tab'; } catch (e) {}
 setLayout(lay === 'scroll' ? 'scroll' : 'tab', false);
-studio = installStudio({ S, H, worker, onPreset, busy, status, progress, buttons, fail, postFile, stopPlay, context: () => { ensureAC(); return ac; },
+studio = installStudio({ S, H, worker, onPreset, busy, status, progress, buttons, fail, postFile, stopPlay, context: () => { ensureAC(); return ac; }, output: () => { ensureAC(); return monOut; },
   makeBuffer, setTab, fmtTime, genreName: () => genreOf(S.genre).name });
 enhanceSelects(); fillGenres(); renderModeExpl(); renderChain(); drawWave(); drawSpec(); kick(); studio.sync(); buttons();
 function bindSwipe(box, tabs) {

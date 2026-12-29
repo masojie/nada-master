@@ -93,6 +93,7 @@
         <label class=chk><input type=checkbox id=loop> Loop</label></div>
       <div class=abrow><div class=ab role=group aria-label="A/B"><button id=abA class=on aria-pressed=true>A · ORIGINAL</button><button id=abB disabled aria-pressed=false>B · MASTERED</button></div>
         <label class=chk><input type=checkbox id=lmatch checked> Loudness-matched A/B</label><label class=chk><input type=checkbox id=monitorMono> Monitor mono</label></div>
+      <div class=pvrow id=monRow><label class=chk><input type=checkbox id=monOn disabled> Koreksi headphone</label><button class=pillbtn id=monPick>IMPOR EQ</button><input type=file id=monFile accept=".txt,.json,text/plain,application/json" hidden><span class="small pvstat" id=monStat role=status></span></div>
       <div class="pvrow hide" id=pvRow><label class=chk><input type=checkbox id=pvLive> Live preview</label><button class=pillbtn id=pvBtn disabled aria-pressed=false>PREVIEW</button><span class="small pvstat" id=pvStat role=status></span></div>
       <div class="small delta" id=delta></div></section>
     <section class=card aria-label="Meters"><span class=ttl>Meters</span><div class=meters id=meters></div></section>
