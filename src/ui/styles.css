@@ -21,11 +21,11 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible,su
 .top{padding:14px 16px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:12px;max-width:1180px;margin:0 auto}
 .top{position:relative}
 .top>div:first-of-type{padding-right:104px}
-.laybtn{position:absolute;top:10px;right:5px;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:0;border-radius:6px;background:transparent;padding:0}
+.laybtn{position:absolute;top:6px;right:0;width:34px;height:44px;display:flex;align-items:center;justify-content:center;border:0;border-radius:6px;background:transparent;padding:0}
 .laybtn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .laybtn .ic-hp,body:not(.laytab) .laybtn .ic-desk{display:none}
 body:not(.laytab) .laybtn .ic-hp{display:block}
-.laybtn.themebtn{right:49px}
+.laybtn.themebtn{right:34px}
 :root[data-theme=dark] .laybtn .ic-moon,:root:not([data-theme=dark]) .laybtn .ic-sun{display:none}
 .wm{font-family:'Archivo',system-ui,sans-serif;font-style:italic;font-weight:900;font-size:24px;line-height:1;letter-spacing:.01em}
 .sub{font-size:11px;color:var(--muted);line-height:1.4;margin-top:3px}
