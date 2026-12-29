@@ -376,11 +376,9 @@ body:not(.laytab) #toMaster,body:not(.laytab) #toPresets{display:none}
 
 /* tampilan desktop di HP: dua kolom pada lebar 700 px (bukan 1024), tanpa zoom 80%, huruf kecil dibesarkan supaya terbaca */
 html.desk-on-phone{zoom:1}
-:root.desk-on-phone[data-theme]{--muted:color-mix(in srgb,var(--text) 82%,var(--bg))}
+/* bagian atas (judul dan tombol) tampil persis seukuran mode HP; --hz dihitung di app.js */
+html.desk-on-phone .top{zoom:var(--hz,1.4)}
+html.desk-on-phone .page{--muted:color-mix(in srgb,var(--text) 82%,var(--bg))}
 html.desk-on-phone .page{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:10px}
-html.desk-on-phone .top>div:first-of-type{padding-right:172px}
-html.desk-on-phone .laybtn{width:72px;height:72px;border-width:3px;border-radius:12px}
-html.desk-on-phone .laybtn svg{width:40px;height:40px}
-html.desk-on-phone .laybtn.themebtn{right:96px}
-html.desk-on-phone :is(.sub,.tg,.lbl,.leg,.drop span,.gbtn .gi,.vl,.mtr .mu,.tag,.foot,.cap,.snum,.sw,.key,.kn .cap,.frow .cap,.sg .cap,.opt,.ledrow .cap,.ledrow .rd,.ufoot,.typesrow button,.dynrow .fq,.dynrow .onb,.dynrow .kb span,.dynrow .kb .cap,.dr b i,.cmp .r.h,.cmp .r small,.ib h4,.ib .src,.mxIndex,.mxTiny,.mxCtrl,.mxCtrl output,.mxMeasure,#refChart){font-size:13px}
-html.desk-on-phone .small{font-size:14px}
+html.desk-on-phone .page :is(.tg,.lbl,.leg,.drop span,.gbtn .gi,.vl,.mtr .mu,.tag,.foot,.cap,.snum,.sw,.key,.kn .cap,.frow .cap,.sg .cap,.opt,.ledrow .cap,.ledrow .rd,.ufoot,.typesrow button,.dynrow .fq,.dynrow .onb,.dynrow .kb span,.dynrow .kb .cap,.dr b i,.cmp .r.h,.cmp .r small,.ib h4,.ib .src,.mxIndex,.mxTiny,.mxCtrl,.mxCtrl output,.mxMeasure,#refChart){font-size:13px}
+html.desk-on-phone .page .small{font-size:14px}
