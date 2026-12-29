@@ -17,4 +17,5 @@ t.ok('desktop di HP: viewport lebih sempit tapi dipaksa dua kolom', wide >= 600 
 t.ok('mode HP mengembalikan viewport semula', app.includes("tab: 'width=device-width,initial-scale=1'") && html.includes("content='width=device-width,initial-scale=1'"));
 const th = (head.match(/<button[^>]*id=themeBtn[^>]*>[\s\S]*?<\/button>/) || [''])[0];
 t.ok('tema juga tombol ikon di header', /aria-label="/.test(th) && th.includes('class=ic-moon') && th.includes('class=ic-sun') && !app.includes('themeTxt'));
+t.ok('header desktop di HP disamakan dengan mode HP', /html\.desk-on-phone \.top\{zoom:var\(--hz/.test(css) && app.includes('0.8 * 700 / w') && /html\{zoom:\.8\}/.test(css) && !/desk-on-phone \.laybtn/.test(css));
 t.done();
