@@ -479,12 +479,20 @@ function enhanceSelects() {
 // ---------- init ----------
 try { const th = localStorage.getItem('lintang-theme'); if (th === 'dark' || th === 'light') root.setAttribute('data-theme', th); } catch (e) {}
 setTheme(root.getAttribute('data-theme') || 'light', false);
-// ---------- tata letak: TAB (5 bagian + bar bawah) atau SCROLL (semua di satu halaman, seperti semula) ----------
+// ---------- tata letak: HP ('tab': 5 bagian + bar bawah) atau DESKTOP ('scroll': semua di satu halaman, dua kolom) ----------
+// Di layar kecil, mode desktop melebarkan viewport ke 1024 px supaya aturan dua kolom (min-width:1000px) berlaku; halaman bisa di-zoom.
+const VIEWPORT = { tab: 'width=device-width,initial-scale=1', scroll: 'width=1024' };
 const TAB_OF = { 'Studio mixer': 'upload', 'Reference EQ': 'preset', 'Reference comparison': 'analisis', 'Upload audio': 'upload', 'Genre preset': 'preset', 'Processing chain': 'master', 'Master': 'master', 'Player': 'master', 'Meters': 'analisis', 'Spectrum analyzer': 'analisis', 'Analysis and comparison': 'analisis', 'Detected issues': 'analisis', 'Diagnosis': 'analisis', 'Quality control': 'analisis', 'Export': 'export' };
 document.querySelectorAll('main.page section[aria-label]').forEach((el) => { const t = TAB_OF[el.getAttribute('aria-label')]; if (t) el.dataset.tab = t; });
 let curTab = 'upload';
 function setTab(t) { if (studio && t !== 'upload') studio.stopHear(); curTab = t; const on = document.body.classList.contains('laytab'); document.querySelectorAll('main.page [data-tab]').forEach((el) => el.classList.toggle('th', on && el.dataset.tab !== t)); [...$('tabbar').children].forEach((b) => { const a = b.dataset.t === t; b.classList.toggle('on', a); b.setAttribute('aria-pressed', a); }); window.scrollTo(0, 0); requestAnimationFrame(() => { drawWave(); drawSpec(); kick(); }); }
-function setLayout(m, save) { document.body.classList.toggle('laytab', m === 'tab'); $('layTxt').textContent = 'LAYAR: ' + (m === 'tab' ? 'TAB' : 'SCROLL'); $('layBtn').setAttribute('aria-pressed', m === 'tab'); if (save) { try { localStorage.setItem('lintang-layout', m); } catch (e) {} } setTab(curTab); }
+function setLayout(m, save) {
+  const tab = m === 'tab', phone = Math.min(screen.width, screen.height) < 700, label = tab ? 'Ganti ke tampilan desktop' : 'Ganti ke tampilan HP';
+  document.querySelector('meta[name=viewport]').setAttribute('content', phone ? VIEWPORT[m] : VIEWPORT.tab);
+  root.classList.toggle('desk-on-phone', phone && !tab);
+  document.body.classList.toggle('laytab', tab); $('layBtn').setAttribute('aria-label', label); $('layBtn').title = label;
+  if (save) { try { localStorage.setItem('lintang-layout', m); } catch (e) {} } setTab(curTab);
+}
 $('tabbar').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) setTab(b.dataset.t); });
 $('layBtn').onclick = () => setLayout(document.body.classList.contains('laytab') ? 'scroll' : 'tab', true);
 let lay = 'tab'; try { lay = localStorage.getItem('lintang-layout') || 'tab'; } catch (e) {}
