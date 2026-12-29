@@ -1,4 +1,4 @@
-// monitor.js - koreksi headphone (AutoEq ParametricEQ.txt) untuk jalur DENGAR saja.
+// monitor.js - koreksi headphone (AutoEq ParametricEQ.txt atau preset grafik Poweramp Equalizer) untuk jalur DENGAR saja.
 // Tidak diimpor engine atau worker, jadi MASTER dan EXPORT tidak bisa terpengaruh.
 import { designBiquad, sectionsMagDb } from '../engine/biquad.js';
 
@@ -22,9 +22,36 @@ export function parseAutoEq(text) {
   return { preampDb, filters };
 }
 
+// Preset Poweramp Equalizer (.json) mode grafik: bands type 2 = titik grafik; type 0 dan 1 = tombol Bass dan Treble.
+export function parsePoweramp(text) {
+  let data; try { data = JSON.parse(text); } catch (e) { throw new Error('File JSON rusak.'); }
+  const p = Array.isArray(data) ? data[0] : data;
+  if (!p || !Array.isArray(p.bands)) throw new Error('Bukan file preset Poweramp Equalizer.');
+  if (p.parametric) throw new Error('Preset parametrik Poweramp belum didukung. Ekspor preset mode grafik.');
+  if (p.bands.some((b) => b.type !== 2 && b.gain !== 0)) throw new Error('Preset ini memakai Bass/Treble. Nolkan dulu lalu ekspor lagi.');
+  const points = p.bands.filter((b) => b.type === 2).map((b) => [+b.frequency, +b.gain]).sort((a, b) => a[0] - b[0]);
+  const bad = points.some((x, i) => !(x[0] >= 10 && x[0] <= 24000) || !(Math.abs(x[1]) <= 30) || (i && x[0] === points[i - 1][0]));
+  if (points.length < 3 || points.length > 32 || bad) throw new Error('Titik EQ di preset ini tidak terbaca.');
+  const preampDb = +p.preamp || 0; if (!(Math.abs(preampDb) <= 40)) throw new Error('Preamp di preset ini tidak terbaca.');
+  return { preampDb, points, name: typeof p.name === 'string' ? p.name.slice(0, 60) : '' };
+}
+
+export function parseMonitorFile(text) { const s = String(text).replace(/^\uFEFF/, '').trim(); return s.startsWith('[') || s.startsWith('{') ? parsePoweramp(s) : parseAutoEq(s); }
+
+// Kurva grafik diubah menjadi filter lonceng; gain tiap filter diulang-koreksi sampai respons gabungan pas di semua titik.
+function graphicSections(points, fs) {
+  const pts = points.filter((x) => x[0] < fs * 0.45);
+  const lg = (a, b) => Math.log2(b / a);
+  const q = pts.map((x, i) => { const w = lg(pts[Math.max(i - 1, 0)][0], pts[Math.min(i + 1, pts.length - 1)][0]) / (i && i < pts.length - 1 ? 2 : 1), r = Math.pow(2, w * 2.3); return Math.sqrt(r) / (r - 1); });
+  const gains = pts.map((x) => x[1]), build = () => pts.map((x, i) => designBiquad('peak', x[0], q[i], gains[i], fs));
+  let sections = build();
+  for (let n = 0; n < 60; n++) { pts.forEach((x, i) => { gains[i] = Math.max(-30, Math.min(30, gains[i] + 0.4 * (x[1] - sectionsMagDb(sections, x[0], fs)))); }); sections = build(); }
+  return sections;
+}
+
 // Filter di atas batas Nyquist dilewati. Preamp diturunkan bila perlu supaya puncak respons tidak melewati 0 dB.
 export function monitorDesign(profile, fs) {
-  const sections = profile.filters.filter((f) => f.fc < fs * 0.49).map((f) => designBiquad(f.type, f.fc, f.q, f.gain, fs));
+  const sections = profile.points ? graphicSections(profile.points, fs) : profile.filters.filter((f) => f.fc < fs * 0.49).map((f) => designBiquad(f.type, f.fc, f.q, f.gain, fs));
   let peak = 0;
   for (let i = 0; i <= 480; i++) peak = Math.max(peak, sectionsMagDb(sections, Math.min(20 * Math.pow(1000, i / 480), fs * 0.49), fs));
   return { sections, preampDb: Math.min(profile.preampDb, -peak) };
