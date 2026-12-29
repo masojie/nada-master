@@ -12,6 +12,7 @@ t.ok('tombol ikon ada di header, berlabel, dengan dua ikon', /aria-label="/.test
 t.ok('tidak ada lagi tombol teks LAYAR', !html.includes('LAYAR:') && !app.includes('layTxt'));
 t.ok('bawaan mode HP', app.includes("localStorage.getItem('lintang-layout') || 'tab'"));
 const wide = Number((app.match(/scroll: 'width=(\d+)'/) || [])[1]), brk = Number((css.match(/@media\(min-width:(\d+)px\)\{\.page\{grid-template-columns/) || [])[1]);
-t.ok('viewport desktop melewati batas dua kolom', wide >= brk && brk > 0);
+t.ok('desktop di layar besar tetap dua kolom mulai batas semula', brk === 1000);
+t.ok('desktop di HP: viewport lebih sempit tapi dipaksa dua kolom', wide >= 600 && wide < brk && /html\.desk-on-phone \.page\{grid-template-columns:repeat\(2,/.test(css));
 t.ok('mode HP mengembalikan viewport semula', app.includes("tab: 'width=device-width,initial-scale=1'") && html.includes("content='width=device-width,initial-scale=1'"));
 t.done();
