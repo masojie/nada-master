@@ -38,6 +38,8 @@ body:not(.laytab) .laybtn .ic-hp{display:block}
 .mkey{height:44px;padding:0 16px;border:1.5px solid var(--line);border-radius:4px;font-size:12px;font-weight:600;letter-spacing:.08em;display:flex;align-items:center;box-shadow:0 2px 0 var(--line);background:var(--text);color:var(--bg)}
 .mkey i{width:6px;height:6px;border-radius:50%;margin-right:8px;flex:none;background:var(--muted)}
 .mkey.on{background:var(--accent);color:var(--accentText)}.mkey.on i{background:var(--accentText)}
+/* tombol SIMPLE / ADVANCED di header dibuat ringkas */
+#uiMode .mkey{height:36px;padding:0 11px;font-size:10px}#uiMode .mkey i{width:5px;height:5px;margin-right:6px}
 .tg{flex:0 0 auto;display:flex;align-items:center;gap:8px;min-height:44px;border:1.5px solid var(--line);border-radius:6px;background:transparent;color:var(--text);font-size:10px;font-weight:600;letter-spacing:.08em;padding:0 10px}
 .tg i{width:8px;height:8px;border-radius:2px;flex:none;background:var(--soft)}
 .tg[aria-pressed=true] i{background:var(--accent)}
