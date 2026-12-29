@@ -26,7 +26,7 @@ const DPR = () => window.devicePixelRatio || 1;
 const root = document.documentElement;
 const cvc = Object.create(null);
 const cssv = (n) => { const k = (root.getAttribute('data-theme') || '') + '|' + n; return cvc[k] || (cvc[k] = getComputedStyle(root).getPropertyValue('--' + n).trim()); };
-function setTheme(t, save) { root.setAttribute('data-theme', t); $('themeTxt').textContent = 'TEMA: ' + (t === 'dark' ? 'GELAP' : 'TERANG'); if (save) { try { localStorage.setItem('lintang-theme', t); } catch (e) {} } if (S.an !== undefined) { drawWave(); drawSpec(); kick(); } }
+function setTheme(t, save) { root.setAttribute('data-theme', t); const tl = t === 'dark' ? 'Ganti ke tema terang' : 'Ganti ke tema gelap'; $('themeBtn').setAttribute('aria-label', tl); $('themeBtn').title = tl; if (save) { try { localStorage.setItem('lintang-theme', t); } catch (e) {} } if (S.an !== undefined) { drawWave(); drawSpec(); kick(); } }
 $('themeBtn').onclick = () => setTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark', true);
 // ---------- engine worker ----------
 const wsrc = $('worker-src');
