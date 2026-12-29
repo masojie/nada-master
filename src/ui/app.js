@@ -487,7 +487,11 @@ const TAB_OF = { 'Studio mixer': 'upload', 'Reference EQ': 'preset', 'Reference 
 document.querySelectorAll('main.page section[aria-label]').forEach((el) => { const t = TAB_OF[el.getAttribute('aria-label')]; if (t) el.dataset.tab = t; });
 let curTab = 'upload';
 function setTab(t) { if (studio && t !== 'upload') studio.stopHear(); curTab = t; const on = document.body.classList.contains('laytab'); document.querySelectorAll('main.page [data-tab]').forEach((el) => el.classList.toggle('th', on && el.dataset.tab !== t)); [...$('tabbar').children].forEach((b) => { const a = b.dataset.t === t; b.classList.toggle('on', a); b.setAttribute('aria-pressed', a); }); window.scrollTo(0, 0); requestAnimationFrame(() => { drawWave(); drawSpec(); kick(); }); }
+// Faktor zoom header di tampilan desktop: skala mode HP (0,8) dibagi skala viewport 700 px di layar ini.
+function headZoom() { const a = screen.width, b = screen.height, w = matchMedia('(orientation:landscape)').matches ? Math.max(a, b) : Math.min(a, b); root.style.setProperty('--hz', (0.8 * 700 / w).toFixed(3)); }
+window.addEventListener('resize', headZoom);
 function setLayout(m, save) {
+  headZoom();
   const tab = m === 'tab', phone = Math.min(screen.width, screen.height) < 700, label = tab ? 'Ganti ke tampilan desktop' : 'Ganti ke tampilan HP';
   document.querySelector('meta[name=viewport]').setAttribute('content', phone ? VIEWPORT[m] : VIEWPORT.tab);
   root.classList.toggle('desk-on-phone', phone && !tab);
