@@ -19,6 +19,14 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible,su
 
 /* ---------- header ---------- */
 .top{padding:14px 16px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:12px;max-width:1180px;margin:0 auto}
+.top{position:relative}
+.top>div:first-of-type{padding-right:104px}
+.laybtn{position:absolute;top:10px;right:16px;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:1.5px solid var(--line);border-radius:6px;background:transparent;padding:0}
+.laybtn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.laybtn .ic-hp,body:not(.laytab) .laybtn .ic-desk{display:none}
+body:not(.laytab) .laybtn .ic-hp{display:block}
+.laybtn.themebtn{right:68px}
+:root[data-theme=dark] .laybtn .ic-moon,:root:not([data-theme=dark]) .laybtn .ic-sun{display:none}
 .wm{font-family:'Archivo',system-ui,sans-serif;font-style:italic;font-weight:900;font-size:24px;line-height:1;letter-spacing:.01em}
 .sub{font-size:11px;color:var(--muted);line-height:1.4;margin-top:3px}
 .status{display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.5;min-height:36px}
@@ -32,7 +40,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible,su
 .mkey.on{background:var(--accent);color:var(--accentText)}.mkey.on i{background:var(--accentText)}
 .tg{flex:0 0 auto;display:flex;align-items:center;gap:8px;min-height:44px;border:1.5px solid var(--line);border-radius:6px;background:transparent;color:var(--text);font-size:10px;font-weight:600;letter-spacing:.08em;padding:0 10px}
 .tg i{width:8px;height:8px;border-radius:2px;flex:none;background:var(--soft)}
-.tg[aria-pressed=true] i,.tg.themebtn i{background:var(--accent)}
+.tg[aria-pressed=true] i{background:var(--accent)}
 
 /* ---------- layout ---------- */
 .page{padding:14px;max-width:1180px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
@@ -293,7 +301,7 @@ body.busy .drop{opacity:.6}
 .ib h4{margin:14px 0 4px;font-family:'Archivo',system-ui,sans-serif;font-weight:900;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
 .ib ul{margin:0;padding-left:18px}.ib li{margin:4px 0}.ib p{margin:0}.ib .src{font-size:11px;color:var(--muted);word-break:break-word}
 
-/* tata letak TAB: 5 bagian dengan bar navigasi bawah (LAYAR: SCROLL mengembalikan halaman panjang seperti semula) */
+/* tata letak TAB: 5 bagian dengan bar navigasi bawah (ikon monitor di pojok kanan atas membuka tampilan desktop) */
 .tabbar{display:none}
 .laytab .tabbar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--panel);border-top:1.5px solid var(--line);padding:6px 6px calc(20px + env(safe-area-inset-bottom,0px))}
 .tb{min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:1.5px solid transparent;border-radius:8px;background:transparent;color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.04em}
@@ -306,6 +314,8 @@ body.busy .drop{opacity:.6}
 .laytab .colx{display:contents}
 .laytab .th{display:none!important}
 .laytab .foot{display:none}
+/* header satu baris di tampilan desktop: sisakan tempat untuk ikon di pojok kanan */
+@media(min-width:1000px){body:not(.laytab) .top{padding-right:128px}}
 
 
 /* skala tampilan seluruh aplikasi 80% (lebih lega di layar HP) */
@@ -363,3 +373,12 @@ html{zoom:.8}
 #refChart .refBand:first-child{padding:4px 0;border-bottom:1px solid var(--soft)}
 #planNote,.srcbadge,#releaseNote,#refNotice{line-height:1.65}
 body:not(.laytab) #toMaster,body:not(.laytab) #toPresets{display:none}
+
+/* tampilan desktop di HP: dua kolom pada lebar 700 px (bukan 1024), tanpa zoom 80%, huruf kecil dibesarkan supaya terbaca */
+html.desk-on-phone{zoom:1}
+/* bagian atas (judul dan tombol) tampil persis seukuran mode HP; --hz dihitung di app.js */
+html.desk-on-phone .top{zoom:var(--hz,1.4)}
+html.desk-on-phone .page{--muted:color-mix(in srgb,var(--text) 82%,var(--bg))}
+html.desk-on-phone .page{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:10px}
+html.desk-on-phone .page :is(.tg,.lbl,.leg,.drop span,.gbtn .gi,.vl,.mtr .mu,.tag,.foot,.cap,.snum,.sw,.key,.kn .cap,.frow .cap,.sg .cap,.opt,.ledrow .cap,.ledrow .rd,.ufoot,.typesrow button,.dynrow .fq,.dynrow .onb,.dynrow .kb span,.dynrow .kb .cap,.dr b i,.cmp .r.h,.cmp .r small,.ib h4,.ib .src,.mxIndex,.mxTiny,.mxCtrl,.mxCtrl output,.mxMeasure,#refChart){font-size:13px}
+html.desk-on-phone .page .small{font-size:14px}
